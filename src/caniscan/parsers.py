@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import codecs
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from .models import FileKind, McpServer, ScanTarget
+from .models import FileKind, McpServer, ParseFailure, ScanTarget
 
 try:  # Python 3.11+
     import tomllib  # type: ignore[import-not-found]
@@ -208,15 +209,32 @@ def extract_servers(data: Any) -> List[McpServer]:
     return servers
 
 
+def _error_line(exc: Exception, text: str) -> Optional[int]:
+    """1-based line a parser complained about, if it says. strip_jsonc keeps line numbers intact."""
+    lineno = getattr(exc, "lineno", None)
+    if isinstance(lineno, int) and lineno > 0:
+        return lineno
+    msg = str(exc)
+    m = re.search(r"\bline (\d+)", msg)
+    if m:
+        return int(m.group(1))
+    if "end of document" in msg.lower():
+        return max(1, text.count("\n") + (0 if text.endswith("\n") else 1))
+    return None
+
+
 def load_target(path: Path, kind: str, display_path: str = "") -> ScanTarget:
     target = ScanTarget(path=path, kind=kind, display_path=display_path or str(path))
     try:
-        if path.stat().st_size > MAX_FILE_BYTES:
-            target.parse_error = "file too large, skipped"
+        size = path.stat().st_size
+        if size > MAX_FILE_BYTES:
+            target.parse_error = f"file too large ({size} bytes, limit {MAX_FILE_BYTES}), skipped"
+            target.parse_failure = ParseFailure.TOO_LARGE
             return target
         raw = path.read_bytes()
     except OSError as exc:
         target.parse_error = f"cannot read: {exc.strerror or exc}"
+        target.parse_failure = ParseFailure.UNREADABLE
         return target
     target.text, target.encoding = decode_bytes(raw)
     if target.encoding not in ("utf-8", "utf-8-sig") and kind != FileKind.CONFIG:
@@ -230,12 +248,15 @@ def load_target(path: Path, kind: str, display_path: str = "") -> ScanTarget:
         if path.suffix.lower() == ".toml":
             if tomllib is None:
                 target.parse_error = "TOML parsing needs Python 3.11+ or the 'tomli' package"
+                target.parse_failure = ParseFailure.NO_TOML
                 return target
             target.data = tomllib.loads(target.text)
         else:
             target.data = load_jsonc(target.text)
     except Exception as exc:  # malformed user config should never crash the scan
         target.parse_error = f"could not parse: {exc}"
+        target.parse_failure = ParseFailure.UNPARSEABLE
+        target.parse_error_line = _error_line(exc, target.text)
         return target
     target.servers = extract_servers(target.data)
     for server in target.servers:

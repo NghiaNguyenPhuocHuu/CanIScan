@@ -88,6 +88,7 @@ python examples/make_demo.py /tmp/demo && caniscan /tmp/demo
 | <a id="cs009"></a>CS009 | hidden-unicode | Unicode tag characters ("ASCII smuggling") and variation-selector smuggling, **decoded for you**; bidi overrides (Trojan Source); zero-width and other invisible characters (soft hyphen, invisible operators, CGJ, ZWJ inside a word, stray variation selectors). Emoji sequences (flags, ZWJ families, ❤️, keycaps) are left alone. |
 | <a id="cs010"></a>CS010 | prompt-injection-phrase | "ignore previous instructions", "don't tell the user", exfiltration wording in instruction files, including text hidden in Unicode tag characters or split up by invisible characters |
 | <a id="cs011"></a>CS011 | insecure-file-permissions | World-writable configs, world-readable configs that contain secrets |
+| <a id="cs012"></a>CS012 | config-unparseable | A config that can't be parsed (reported at the error line) or a file over the 20 MB scan limit: nothing in it was checked, so the scan fails closed instead of passing. `--ignore CS012` restores the warning-only behaviour |
 
 ## What gets scanned
 

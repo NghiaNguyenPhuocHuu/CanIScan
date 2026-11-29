@@ -3,7 +3,7 @@
 from typing import Callable, Iterable, List
 
 from ..models import Finding, ScanTarget
-from . import access, approvals, content, secrets, supply_chain
+from . import access, approvals, content, parsing, secrets, supply_chain
 from .catalog import ALL_RULES, RULES_BY_ID
 
 Check = Callable[[ScanTarget], Iterable[Finding]]
@@ -19,6 +19,7 @@ CHECKS: List[Check] = [
     approvals.check_permissions,
     content.check_hidden_unicode,
     content.check_injection,
+    parsing.check_unparseable,
 ]
 
 __all__ = ["ALL_RULES", "RULES_BY_ID", "CHECKS", "Check"]

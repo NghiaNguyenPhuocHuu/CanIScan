@@ -59,10 +59,16 @@ FILE_PERMISSIONS = Rule(
     "Other users on this machine can modify this file (or read the secrets in it).",
     "chmod 600 files that contain secrets (644 otherwise) and check the file owner.",
 )
+CONFIG_UNPARSEABLE = Rule(
+    "CS012", "config-unparseable", S.HIGH,
+    "A config could not be parsed (or a file was too large to read), so its servers and settings were not checked.",
+    "Fix the syntax or encoding and rescan. If the client can't load it either, delete it. "
+    "Find out why a file is that large.",
+)
 
 ALL_RULES = [
     HARDCODED_SECRET, UNPINNED_PACKAGE, REMOTE_CODE, BROAD_FS, INSECURE_TRANSPORT,
     DANGEROUS_CONTAINER, AUTO_APPROVE, PERMISSIONS_BYPASS, HIDDEN_UNICODE,
-    INJECTION_PHRASE, FILE_PERMISSIONS,
+    INJECTION_PHRASE, FILE_PERMISSIONS, CONFIG_UNPARSEABLE,
 ]
 RULES_BY_ID = {r.id: r for r in ALL_RULES}

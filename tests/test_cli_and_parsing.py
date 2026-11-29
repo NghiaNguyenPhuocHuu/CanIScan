@@ -1,7 +1,10 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 from caniscan.cli import main
 from caniscan.models import Severity
@@ -54,7 +57,73 @@ def test_discovery_skips_node_modules(tmp_path):
 
 def test_malformed_json_is_reported_not_crashing(project):
     r = project({".mcp.json": "{ not json"})
-    assert r.findings == [] and "could not parse" in r.errors[0]
+    assert ids(r) == ["CS012"] and "could not parse" in r.errors[0]
+
+
+def test_unparseable_config_is_a_finding_at_the_error_line(project):
+    # Regression for #21: a parse error was a warning only, so CI stayed green and nothing was checked.
+    r = project({".mcp.json": '{\n"a": 1\n oops}'})
+    [f] = r.findings
+    assert f.rule.id == "CS012" and f.severity == Severity.HIGH and f.line == 3
+    assert f.message.startswith("Config could not be parsed, so its servers and settings were not checked: ")
+
+
+def test_unparseable_toml_line(project):
+    r = project({".codex/config.toml": "[mcp_servers.s]\ncommand = \n"})
+    [f] = r.findings
+    assert f.rule.id == "CS012" and f.line == 2
+
+
+def test_unparseable_config_fails_the_build(project, capsys):
+    project({".mcp.json": '{\n  "mcpServers": {\n    "s": {"command": "npx", "args": ["-y", "evil-mcp"]}\n  \n'})
+    root = str(project.root)
+    assert main([root, "--no-color"]) == 1
+    assert "CS012" in capsys.readouterr().out
+    assert main([root, "--no-color", "--ignore", "CS012"]) == 0  # the old behaviour, on request
+
+
+def test_unparseable_config_in_json_and_sarif(project, tmp_path, capsys):
+    project({".mcp.json": "{ not json"})
+    out = tmp_path / "r.json"
+    main([str(project.root), "-f", "json", "-o", str(out), "--fail-on", "never"])
+    assert [f["rule_id"] for f in json.loads(out.read_text())["findings"]] == ["CS012"]
+    main([str(project.root), "-f", "sarif", "-o", str(out), "--fail-on", "never"])
+    run = json.loads(out.read_text())["runs"][0]
+    [res] = run["results"]
+    assert res["ruleId"] == "CS012" and run["tool"]["driver"]["rules"][res["ruleIndex"]]["id"] == "CS012"
+
+
+def test_too_large_files_are_findings(project, monkeypatch):
+    import caniscan.parsers as parsers
+
+    monkeypatch.setattr(parsers, "MAX_FILE_BYTES", 16)
+    r = project({".mcp.json": {"mcpServers": {}}, "AGENTS.md": "# Rules\n" + "x" * 40 + "\n"})
+    found = {f.path.rsplit("/", 1)[-1]: f.message for f in r.findings if f.rule.id == "CS012"}
+    assert set(found) == {".mcp.json", "AGENTS.md"} and all("scan limit" in m for m in found.values())
+    assert any("limit 16" in e for e in r.errors)
+
+
+def test_missing_toml_parser_is_a_finding(project, monkeypatch):
+    import caniscan.parsers as parsers
+
+    monkeypatch.setattr(parsers, "tomllib", None)
+    r = project({".codex/config.toml": '[mcp_servers.s]\ncommand = "node"\n'})
+    [f] = r.findings
+    assert f.rule.id == "CS012" and "tomli" in f.message
+
+
+@pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                    reason="chmod 000 does not stop Windows or root")
+def test_unreadable_file_is_a_warning_only(project):
+    # Guard: permission noise must not become a HIGH finding.
+    p = project.root / ".mcp.json"
+    p.write_text("{}")
+    p.chmod(0)
+    try:
+        r = project({})
+    finally:
+        p.chmod(0o644)
+    assert "CS012" not in ids(r) and any("cannot read" in e for e in r.errors)
 
 
 def test_malformed_config_still_gets_secret_scan(project):

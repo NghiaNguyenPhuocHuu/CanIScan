@@ -96,6 +96,15 @@ class FileKind:
     INSTRUCTIONS = "instructions"  # AGENTS.md, CLAUDE.md, .cursorrules, ...
 
 
+class ParseFailure:
+    """Why a file could not be fully checked."""
+
+    UNPARSEABLE = "unparseable"  # a config with a syntax error
+    TOO_LARGE = "too-large"  # over MAX_FILE_BYTES, never read
+    UNREADABLE = "unreadable"  # permissions, a vanished file, ...
+    NO_TOML = "no-toml"  # TOML config on Python < 3.11 without tomli
+
+
 @dataclass
 class ScanTarget:
     path: Path
@@ -105,6 +114,8 @@ class ScanTarget:
     servers: List[McpServer] = field(default_factory=list)
     parse_error: Optional[str] = None
     display_path: str = ""
+    parse_failure: Optional[str] = None  # a ParseFailure value when parse_error is set
+    parse_error_line: Optional[int] = None
     encoding: str = "utf-8"
     # Other readings of the same file, scanned as well: (text, line offset). A UTF-16 file is also
     # read as UTF-8, because the scanner can't know which decoding the agent will use.
