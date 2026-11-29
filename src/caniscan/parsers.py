@@ -17,7 +17,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from .models import FileKind, McpServer, ParseFailure, ScanTarget
+from .models import FileKind, HookCommand, McpServer, ParseFailure, ScanTarget
 
 try:  # Python 3.11+
     import tomllib  # type: ignore[import-not-found]
@@ -250,6 +250,42 @@ def _toml_prompt_views(target: ScanTarget) -> None:
             target.alt_views.append((value, offset))
 
 
+# Settings whose value is a command the client runs by itself (Claude Code).
+COMMAND_SETTINGS = ("apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper")
+
+
+def _commands(node: Any) -> Iterable[str]:
+    """Every string under a "command" key, at any depth (Claude and Cursor hook shapes differ)."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == "command" and isinstance(v, str):
+                yield v
+            else:
+                yield from _commands(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _commands(v)
+
+
+def extract_hooks(data: Any) -> List[Tuple[str, str, Tuple[str, ...]]]:
+    """(where, command, key path) for each command a client runs without asking."""
+    out: List[Tuple[str, str, Tuple[str, ...]]] = []
+    if not isinstance(data, dict):
+        return out
+    hooks = data.get("hooks")
+    if isinstance(hooks, dict):
+        for event, spec in hooks.items():
+            out.extend((f"Hook '{event}'", cmd, ("hooks", str(event))) for cmd in _commands(spec))
+    status = data.get("statusLine")
+    if isinstance(status, dict) and isinstance(status.get("command"), str):
+        out.append(("Setting 'statusLine'", status["command"], ("statusLine",)))
+    for key in COMMAND_SETTINGS:
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            out.append((f"Setting '{key}'", value, (key,)))
+    return out
+
+
 def load_target(path: Path, kind: str, display_path: str = "") -> ScanTarget:
     target = ScanTarget(path=path, kind=kind, display_path=display_path or str(path))
     try:
@@ -287,6 +323,8 @@ def load_target(path: Path, kind: str, display_path: str = "") -> ScanTarget:
         target.parse_failure = ParseFailure.UNPARSEABLE
         target.parse_error_line = _error_line(exc, target.text)
         return target
+    target.hooks = [HookCommand(where, cmd, target.line_of(cmd, target.locate(key_path)))
+                    for where, cmd, key_path in extract_hooks(target.data)]
     target.servers = extract_servers(target.data)
     for server in target.servers:
         server.line = (

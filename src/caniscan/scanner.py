@@ -55,7 +55,8 @@ def _check_file_permissions(target: ScanTarget, has_secret: bool) -> Iterable[Fi
     except OSError:
         return []
     if mode & stat.S_IWOTH:
-        what = "add an MCP server (code execution as you)" if target.kind == FileKind.CONFIG else "inject agent instructions"
+        what = {FileKind.CONFIG: "add an MCP server (code execution as you)",
+                FileKind.SCRIPT: "change a command your agent runs automatically"}.get(target.kind, "inject agent instructions")
         return [make(FILE_PERMISSIONS, target, f"File is world-writable: any local user can {what}",
                      severity=Severity.HIGH, evidence=oct(mode & 0o777))]
     if has_secret and mode & stat.S_IROTH:
@@ -79,7 +80,7 @@ def _check_target(target: ScanTarget, errors: List[str]) -> List[Finding]:
     found = _run_checks(target, errors)
     seen: Set[Tuple[str, Optional[int], str]] = {(f.rule.id, f.line, f.message) for f in found}
     for text, offset in target.alt_views:
-        view = dataclasses.replace(target, text=text, data=None, servers=[], alt_views=[])
+        view = dataclasses.replace(target, text=text, data=None, servers=[], alt_views=[], hooks=[])
         for f in _run_checks(view, errors):
             if f.line is not None:
                 f.line += offset

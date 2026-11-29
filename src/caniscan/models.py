@@ -94,6 +94,16 @@ def normalize_executable(cmd: str) -> str:
 class FileKind:
     CONFIG = "config"  # JSON/TOML agent or MCP configuration
     INSTRUCTIONS = "instructions"  # AGENTS.md, CLAUDE.md, .cursorrules, ...
+    SCRIPT = "script"  # hook scripts: executed by the agent client, not read by the model
+
+
+@dataclass
+class HookCommand:
+    """A shell command an agent client runs on its own: a hook, a status line, a key helper."""
+
+    where: str  # e.g. "Hook 'PreToolUse'" or "Setting 'apiKeyHelper'"
+    command: str
+    line: Optional[int] = None
 
 
 class ParseFailure:
@@ -120,6 +130,7 @@ class ScanTarget:
     # Other readings of the same file, scanned as well: (text, line offset). A UTF-16 file is also
     # read as UTF-8, because the scanner can't know which decoding the agent will use.
     alt_views: List[Tuple[str, int]] = field(default_factory=list)
+    hooks: List[HookCommand] = field(default_factory=list)
 
     def line_of(self, needle: Optional[str], start_line: Optional[int] = None) -> Optional[int]:
         """1-based line of the first occurrence of `needle` (optionally at/after start_line)."""

@@ -21,7 +21,7 @@ def check_unparseable(target: ScanTarget) -> Iterator[Finding]:
                    "Config was not checked: TOML parsing needs Python 3.11+ or the 'tomli' package")
     elif failure == ParseFailure.TOO_LARGE:
         # Padding a file past the size limit is a cheap way to hide it from the scan.
-        what = "Config" if target.kind == FileKind.CONFIG else "Instruction file"
+        what = {FileKind.CONFIG: "Config", FileKind.SCRIPT: "Hook script"}.get(target.kind, "Instruction file")
         yield make(CONFIG_UNPARSEABLE, target, f"{what} is larger than the scan limit, so nothing in it was checked")
     # UNREADABLE stays a warning: the client can't read the file either, and permission noise
     # (a root-owned cache, a file deleted mid-scan) would make CS012 fail every CI run.

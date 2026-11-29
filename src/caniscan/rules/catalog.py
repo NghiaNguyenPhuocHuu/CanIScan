@@ -16,7 +16,7 @@ UNPINNED_PACKAGE = Rule(
 )
 REMOTE_CODE = Rule(
     "CS003", "remote-code-execution", S.HIGH,
-    "The server command downloads a script from the internet and executes it immediately.",
+    "A server, hook or setting command downloads a script from the internet and executes it immediately.",
     "Install a released, versioned package instead, or download, review and pin the script.",
 )
 BROAD_FS = Rule(

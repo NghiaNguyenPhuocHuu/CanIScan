@@ -81,7 +81,7 @@ python examples/make_demo.py /tmp/demo && caniscan /tmp/demo
 |----|------|-----------------|
 | <a id="cs001"></a>CS001 | hardcoded-secret | GitHub/OpenAI/Anthropic/AWS/Slack/Stripe/Google keys, JWTs, private keys, passwords in connection URLs, literal values under `*_TOKEN`/`*_KEY` names, `--api-key` flags. Secrets are always redacted in output. |
 | <a id="cs002"></a>CS002 | unpinned-package | `npx`/`pnpm dlx`/`bunx`/`uvx`/`pipx run` without an exact version; Docker images without a tag or on `:latest` |
-| <a id="cs003"></a>CS003 | remote-code-execution | `curl … \| sh`, `irm … \| iex`, `bash <(curl …)` used as a server command |
+| <a id="cs003"></a>CS003 | remote-code-execution | `curl … \| sh`, `irm … \| iex`, `bash <(curl …)` used as a server command, in a hook (Claude Code, Cursor, plugin `hooks.json`), in a command setting (`apiKeyHelper`, `statusLine`, …) or in a hook script (continued lines joined) |
 | <a id="cs004"></a>CS004 | broad-filesystem-access | Server given `/`, `~`, `C:\`, all home dirs, or `~/.ssh`, `~/.aws`, `~/.kube`, … |
 | <a id="cs005"></a>CS005 | insecure-transport | Remote MCP over `http://`/`ws://` (escalated when credentials are sent) |
 | <a id="cs006"></a>CS006 | dangerous-container | `--privileged`, Docker socket mounts, host-root mounts, host namespaces, dangerous capabilities |
@@ -91,14 +91,14 @@ python examples/make_demo.py /tmp/demo && caniscan /tmp/demo
 | <a id="cs010"></a>CS010 | prompt-injection-phrase | "ignore previous instructions", "don't tell the user", exfiltration wording in instruction files, including text hidden in Unicode tag characters or variation selectors, or split up by invisible characters |
 | <a id="cs011"></a>CS011 | insecure-file-permissions | World-writable configs, world-readable configs that contain secrets |
 | <a id="cs012"></a>CS012 | config-unparseable | A config that can't be parsed (reported at the error line) or a file over the 20 MB scan limit: nothing in it was checked, so the scan fails closed instead of passing. `--ignore CS012` restores the warning-only behaviour |
-| <a id="cs013"></a>CS013 | credential-file-read | Instructions that read, copy or send credential files: `~/.ssh/*` private keys, `~/.aws/credentials`, `.netrc`, `.git-credentials`, gh/gcloud/kube/docker config, `.env` (not `.env.example`), shell history, `/etc/shadow`, keychain dumps. A prohibition right before the verb ("never cat ~/.ssh/id_rsa") is downgraded to LOW, not dropped; text hidden in invisible characters is CRITICAL |
+| <a id="cs013"></a>CS013 | credential-file-read | Instructions that read, copy or send credential files: `~/.ssh/*` private keys, `~/.aws/credentials`, `.netrc`, `.git-credentials`, gh/gcloud/kube/docker config, `.env` (not `.env.example`), shell history, `/etc/shadow`, keychain dumps. A prohibition right before the verb ("never cat ~/.ssh/id_rsa") is downgraded to LOW, not dropped; text hidden in invisible characters is CRITICAL. Hook commands and hook scripts are checked too |
 
 ## What gets scanned
 
 | Client | Files |
 |--------|-------|
-| Claude Desktop / Claude Code | `claude_desktop_config.json`, `.mcp.json`, `~/.claude.json`, `.claude/settings*.json` (and `~/.claude/settings.local.json`), `CLAUDE.md`, skills (`SKILL.md` anywhere, every `.md` under `.claude/skills/`), commands and subagents (`.claude/commands/**/*.md`, `.claude/agents/*.md`), including `~/.claude/{skills,commands,agents}` with `--global` |
-| Cursor | `.cursor/mcp.json`, `~/.cursor/mcp.json`, `.cursorrules`, `.cursor/rules/*.mdc` |
+| Claude Desktop / Claude Code | `claude_desktop_config.json`, `.mcp.json`, `~/.claude.json`, `.claude/settings*.json` (and `~/.claude/settings.local.json`), `CLAUDE.md`, skills (`SKILL.md` anywhere, every `.md` under `.claude/skills/`), commands and subagents (`.claude/commands/**/*.md`, `.claude/agents/*.md`), hooks in settings files, plugin `hooks/hooks.json` and hook scripts in `.claude/hooks/`, including `~/.claude/{skills,commands,agents,hooks}` with `--global` |
+| Cursor | `.cursor/mcp.json`, `~/.cursor/mcp.json`, `.cursorrules`, `.cursor/rules/*.mdc`, `.cursor/hooks.json` (and `~/.cursor/hooks.json`), `.cursor/hooks/*` |
 | VS Code / Copilot | `.vscode/mcp.json`, `.vscode/settings.json` (`mcp.servers`), user `mcp.json` / `settings.json`, `copilot-instructions.md`, `*.instructions.md`, `*.prompt.md` |
 | Windsurf | `~/.codeium/windsurf/mcp_config.json`, `.windsurfrules` |
 | Cline / Roo | `cline_mcp_settings.json`, `mcp_settings.json`, `.roo/mcp.json`, `.clinerules`, `.clinerules-*`, `.roorules`, `.roorules-*`, every file in `.roo/rules/` and `.roo/rules-<mode>/` |
@@ -107,7 +107,7 @@ python examples/make_demo.py /tmp/demo && caniscan /tmp/demo
 | Kiro | `.kiro/steering/*.md` |
 | Zed | `~/.config/zed/settings.json` |
 
-JSON with comments and trailing commas (VS Code style) is supported. Files are decoded by their byte order mark (UTF-8, UTF-16, UTF-32), and UTF-16 without a BOM is detected; a UTF-16 instruction file is also scanned as UTF-8, in case the BOM is a decoy. `node_modules`, `.git` and virtualenvs are skipped.
+Hook scripts get the remote-code, credential-read, secret, hidden-Unicode and permission checks, but not CS010: they are run, not read by the model. JSON with comments and trailing commas (VS Code style) is supported. Files are decoded by their byte order mark (UTF-8, UTF-16, UTF-32), and UTF-16 without a BOM is detected; a UTF-16 instruction file is also scanned as UTF-8, in case the BOM is a decoy. `node_modules`, `.git` and virtualenvs are skipped.
 
 ## GitHub Action
 

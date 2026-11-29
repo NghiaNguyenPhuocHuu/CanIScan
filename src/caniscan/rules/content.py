@@ -333,7 +333,26 @@ def _credential_targets(text: str, matches: List["re.Match[str]"]) -> str:
     return ", ".join(dict.fromkeys(n.strip() for n in names))
 
 
+def _check_command_credential_reads(target: ScanTarget) -> Iterator[Finding]:
+    """Hooks and hook scripts run without the model, so there is no prohibition wording to weigh."""
+    if target.kind == FileKind.SCRIPT:
+        for lineno, line in enumerate(target.text.splitlines(), 1):
+            ms = find_credential_reads(line)
+            if ms:
+                yield make(CREDENTIAL_READ, target, f"Hook script reads a credential file ({_credential_targets(line, ms)})",
+                           line=lineno, evidence=_visible(ms[0].group(0)))
+        return
+    for h in target.hooks:
+        ms = find_credential_reads(h.command)
+        if ms:
+            yield make(CREDENTIAL_READ, target, f"{h.where} reads a credential file ({_credential_targets(h.command, ms)})",
+                       line=h.line, evidence=_visible(ms[0].group(0)))
+
+
 def check_credential_read(target: ScanTarget) -> Iterator[Finding]:
+    if target.kind in (FileKind.SCRIPT, FileKind.CONFIG):
+        yield from _check_command_credential_reads(target)
+        return
     if target.kind != FileKind.INSTRUCTIONS:
         return
     for lineno, line in enumerate(target.text.splitlines(), 1):

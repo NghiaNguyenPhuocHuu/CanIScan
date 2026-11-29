@@ -185,17 +185,51 @@ def _full_command(s: McpServer) -> str:
     return " ".join([s.command or ""] + s.args)
 
 
+def _remote_exec(command: str) -> Optional["re.Match[str]"]:
+    for rx in REMOTE_EXEC_PATTERNS:
+        m = rx.search(command)
+        if m:
+            return m
+    return None
+
+
+def logical_lines(text: str) -> Iterator[Tuple[int, str]]:
+    """(first line number, line) with backslash-continued lines joined, as a shell reads them."""
+    start = 0
+    parts: List[str] = []
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if not parts:
+            start = lineno
+        if line.endswith("\\"):
+            parts.append(line[:-1])
+            continue
+        parts.append(line)
+        yield start, " ".join(parts)
+        parts = []
+    if parts:
+        yield start, " ".join(parts)
+
+
 def check_remote_code(target: ScanTarget) -> Iterator[Finding]:
+    if target.kind == FileKind.SCRIPT:
+        for lineno, line in logical_lines(target.text):
+            m = _remote_exec(line)
+            if m:
+                yield make(REMOTE_CODE, target, "Hook script pipes a downloaded script straight into an interpreter",
+                           line=lineno, evidence=m.group(0)[:120])
+        return
     if target.kind != FileKind.CONFIG:
         return
     for s in target.servers:
-        cmd = _full_command(s)
-        for rx in REMOTE_EXEC_PATTERNS:
-            m = rx.search(cmd)
-            if m:
-                yield make(REMOTE_CODE, target, f"Server '{s.name}' pipes a downloaded script straight into an interpreter",
-                           line=s.line, server=s.name, evidence=m.group(0)[:120])
-                break
+        m = _remote_exec(_full_command(s))
+        if m:
+            yield make(REMOTE_CODE, target, f"Server '{s.name}' pipes a downloaded script straight into an interpreter",
+                       line=s.line, server=s.name, evidence=m.group(0)[:120])
+    for h in target.hooks:
+        m = _remote_exec(h.command)
+        if m:
+            yield make(REMOTE_CODE, target, f"{h.where} pipes a downloaded script straight into an interpreter",
+                       line=h.line, evidence=m.group(0)[:120])
 
 
 def check_containers(target: ScanTarget) -> Iterator[Finding]:

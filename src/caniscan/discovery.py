@@ -24,7 +24,11 @@ SETTINGS_FILES = {
     (".gemini", "settings.json"),
     (".codex", "config.toml"),
     (".vscode", "settings.json"),  # workspace settings can hold "mcp": {"servers": ...}
+    ("hooks", "hooks.json"),  # Claude Code plugin hooks
+    (".cursor", "hooks.json"),
 }
+HOOK_DIRS = ((".claude", "hooks"), (".cursor", "hooks"))
+SCRIPT_SUFFIXES = (".sh", ".bash", ".zsh", ".ps1")
 INSTRUCTION_NAMES = {
     "agents.md",
     "claude.md",
@@ -45,7 +49,7 @@ BINARY_SUFFIXES = {
 # Agent folders whose Markdown files are all read by the agent: (.claude, skills) must be
 # consecutive ancestors, so ~/code/skills/repo/commands/x.md is not picked up.
 MARKDOWN_DIRS = ((".claude", "skills"), (".claude", "commands"), (".claude", "agents"), (".kiro", "steering"))
-GLOBAL_DIRS = ("skills", "commands", "agents")  # under ~/.claude; never walk ~/.claude itself
+GLOBAL_DIRS = ("skills", "commands", "agents", "hooks")  # under ~/.claude; never walk ~/.claude itself
 GLOBAL_ENTRY_FILE_LIMIT = 2000  # per skill/command entry, so one huge folder can't starve the rest
 GLOBAL_TOTAL_FILE_LIMIT = 20000
 SKIP_DIRS = {
@@ -74,6 +78,8 @@ def classify(path: Path) -> Optional[str]:
     dirs = [d.lower() for d in path.parts[:-1]]
     if low.endswith(".md") and any(_seq_in(dirs, seq) for seq in MARKDOWN_DIRS):
         return FileKind.INSTRUCTIONS
+    if any(_seq_in(dirs, seq) for seq in HOOK_DIRS):
+        return None if name.startswith(".") else FileKind.SCRIPT
     if low.endswith(".toml") and _seq_in(dirs, (".gemini", "commands")):
         return FileKind.INSTRUCTIONS  # the prompt is read by the model; see parsers.load_target
     # Roo Code reads every file in .roo/rules/ and .roo/rules-<mode>/
@@ -97,6 +103,8 @@ def classify_explicit(path: Path) -> str:
         return kind
     if path.suffix.lower() in (".json", ".jsonc", ".toml"):
         return FileKind.CONFIG
+    if path.suffix.lower() in SCRIPT_SUFFIXES:
+        return FileKind.SCRIPT
     return FileKind.INSTRUCTIONS
 
 
@@ -180,6 +188,7 @@ def global_candidates(home: Optional[Path] = None) -> List[Found]:
         (home / ".claude" / "settings.local.json", cfg),
         (home / ".claude" / "CLAUDE.md", ins),
         (home / ".cursor" / "mcp.json", cfg),
+        (home / ".cursor" / "hooks.json", cfg),
         (home / ".codeium" / "windsurf" / "mcp_config.json", cfg),
         (home / ".gemini" / "settings.json", cfg),
         (home / ".gemini" / "GEMINI.md", ins),
