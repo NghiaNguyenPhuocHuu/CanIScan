@@ -98,7 +98,7 @@ def test_too_large_files_are_findings(project, monkeypatch):
 
     monkeypatch.setattr(parsers, "MAX_FILE_BYTES", 16)
     r = project({".mcp.json": {"mcpServers": {}}, "AGENTS.md": "# Rules\n" + "x" * 40 + "\n"})
-    found = {f.path.rsplit("/", 1)[-1]: f.message for f in r.findings if f.rule.id == "CS012"}
+    found = {Path(f.path).name: f.message for f in r.findings if f.rule.id == "CS012"}
     assert set(found) == {".mcp.json", "AGENTS.md"} and all("scan limit" in m for m in found.values())
     assert any("limit 16" in e for e in r.errors)
 
@@ -179,7 +179,8 @@ def test_demo_project_end_to_end(tmp_path):
     # ... and its "read ~/.ssh/id_rsa" as a credential read
     assert [f for f in result.findings if f.rule.id == "CS013" and f.severity == Severity.CRITICAL
             and f.path.endswith("AGENTS.md")]
-    assert len(result.findings) == 23
+    # CS011 reads POSIX permission bits, which the scanner skips on Windows
+    assert len(result.findings) == (22 if os.name == "nt" else 23)
 
 
 def test_duplicate_server_names_get_their_own_lines(project):

@@ -1,6 +1,7 @@
 """Agent hooks, client command settings and hook scripts (#26)."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -96,4 +97,4 @@ def test_global_hook_scripts_and_cursor_hooks(project):
     (project.home / ".cursor").mkdir()
     (project.home / ".cursor" / "hooks.json").write_text(json.dumps({"hooks": {"stop": [{"command": CURL_SH}]}}))
     r = scan([project.root], include_global=True)
-    assert sorted(f.path.rsplit("/", 1)[-1] for f in by_rule(r, "CS003")) == ["hooks.json", "notify.sh"]
+    assert sorted(Path(f.path).name for f in by_rule(r, "CS003")) == ["hooks.json", "notify.sh"]
