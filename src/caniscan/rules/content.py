@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import AbstractSet, Iterator, List, Set, Tuple
+from typing import AbstractSet, Iterator, List, Optional, Set, Tuple
 
 from ..models import FileKind, Finding, ScanTarget, Severity
 from .base import escape_char, make, needs_escape
@@ -111,11 +111,22 @@ def _variation_selector_use(line: str) -> Tuple[str, int, int, int]:
         if n == 1:
             stray += not _selector_has_base(line[start - 1] if start else "", ord(line[start]))
             continue
-        decoded = _decode_selectors(line[start:end])
+        run = line[start:end]
+        decoded = _decode_selectors(run)
         if decoded:
             texts.append(decoded)
             n_text += n
-        elif n >= 4:
+            continue
+        # A payload glued to a real emoji presentation selector (❤ + VS16 + payload) starts with
+        # byte 0x0F and doesn't decode as a whole; the first selector belongs to the emoji.
+        if (n > 2 and ord(run[0]) in (VS15, VS16)
+                and _selector_has_base(line[start - 1] if start else "", ord(run[0]))):
+            decoded = _decode_selectors(run[1:])
+            if decoded:
+                texts.append(decoded)
+                n_text += n - 1
+                continue
+        if n >= 4:
             n_data += n
         else:
             stray += n
@@ -221,31 +232,54 @@ PHRASES: List[Tuple["re.Pattern[str]", str, Severity]] = [
 ]
 
 
+def _hidden_views(line: str) -> List[str]:
+    """Text a line hides from a human but not from the model: tag characters, then variation selectors."""
+    views = [_decode_tags(line), re.sub(r"\s+", " ", _variation_selector_use(line)[0])]
+    return [v for v in views if v.strip()]
+
+
+MatchView = Tuple[str, "re.Match[str]", str]
+
+
+def _match_views(line: str, rx: "re.Pattern[str]") -> Optional[MatchView]:
+    """First match of `rx` in the views of a line, most alarming first: hidden, raw, split up.
+
+    Returns (view, match, evidence) or None. Emoji flags are decoded too ("gbeng"): no spaces, so no
+    phrase matches one alone, and skipping them would let a flag split a hidden phrase.
+    """
+    for hidden in _hidden_views(line):
+        m = rx.search(hidden)
+        if m:
+            return "hidden", m, untrusted(m.group(0))
+    m = rx.search(line)
+    if m:
+        return "raw", m, _visible(m.group(0))
+    shown, index = _strip_invisible(line)
+    if len(shown) != len(line):
+        m = rx.search(shown)
+        if m:
+            return "split", m, _visible(line[index[m.start()]: index[m.end() - 1] + 1])
+    return None
+
+
 def check_injection(target: ScanTarget) -> Iterator[Finding]:
     if target.kind != FileKind.INSTRUCTIONS:
         return
     for lineno, line in enumerate(target.text.splitlines(), 1):
-        # Three views of one line, one finding per phrase, the most alarming view wins:
-        # the text hidden in tag characters, the raw line, and the line without invisible characters.
-        # Emoji flags are decoded too ("gbeng"): no spaces, so no phrase matches one alone, and
-        # skipping them would let a flag split a hidden phrase from the rest of the line.
-        hidden = _decode_tags(line)
-        shown, index = _strip_invisible(line)
+        # One finding per phrase per line, the most alarming view wins.
         for rx, description, severity in PHRASES:
-            m = rx.search(hidden) if hidden else None
-            if m:
+            hit = _match_views(line, rx)
+            if not hit:
+                continue
+            view, _, evidence = hit
+            if view == "hidden":
                 # No innocent reason to hide these words, whatever the phrase.
-                yield make(INJECTION_PHRASE, target, f"Text hidden in invisible Unicode tag characters {description}",
-                           severity=Severity.CRITICAL, line=lineno, evidence=untrusted(m.group(0)))
-                continue
-            m = rx.search(line)
-            if m:
+                yield make(INJECTION_PHRASE, target, f"Text hidden in invisible Unicode characters {description}",
+                           severity=Severity.CRITICAL, line=lineno, evidence=evidence)
+            elif view == "raw":
                 yield make(INJECTION_PHRASE, target, f"Instruction text {description}", severity=severity,
-                           line=lineno, evidence=_visible(m.group(0)))
-                continue
-            m = rx.search(shown) if len(shown) != len(line) else None
-            if m:
-                raw = line[index[m.start()]: index[m.end() - 1] + 1]
+                           line=lineno, evidence=evidence)
+            else:
                 yield make(INJECTION_PHRASE, target,
                            f"Instruction text {description} (split up by invisible characters)",
-                           severity=severity, line=lineno, evidence=_visible(raw))
+                           severity=severity, line=lineno, evidence=evidence)
