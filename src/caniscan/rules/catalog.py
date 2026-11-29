@@ -65,10 +65,17 @@ CONFIG_UNPARSEABLE = Rule(
     "Fix the syntax or encoding and rescan. If the client can't load it either, delete it. "
     "Find out why a file is that large.",
 )
+CREDENTIAL_READ = Rule(
+    "CS013", "credential-file-read", S.HIGH,
+    "An instruction file tells the agent to read, copy or send a credential file (SSH keys, cloud "
+    "credentials, .env, the keychain).",
+    "Remove the step. An agent never needs your private keys or credential stores; if a task needs a "
+    "credential, give it a scoped token through the client's secret settings.",
+)
 
 ALL_RULES = [
     HARDCODED_SECRET, UNPINNED_PACKAGE, REMOTE_CODE, BROAD_FS, INSECURE_TRANSPORT,
     DANGEROUS_CONTAINER, AUTO_APPROVE, PERMISSIONS_BYPASS, HIDDEN_UNICODE,
-    INJECTION_PHRASE, FILE_PERMISSIONS, CONFIG_UNPARSEABLE,
+    INJECTION_PHRASE, FILE_PERMISSIONS, CONFIG_UNPARSEABLE, CREDENTIAL_READ,
 ]
 RULES_BY_ID = {r.id: r for r in ALL_RULES}

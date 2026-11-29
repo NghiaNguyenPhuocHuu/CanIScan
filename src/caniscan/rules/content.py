@@ -8,7 +8,8 @@ from typing import AbstractSet, Iterator, List, Optional, Set, Tuple
 
 from ..models import FileKind, Finding, ScanTarget, Severity
 from .base import escape_char, make, needs_escape
-from .catalog import HIDDEN_UNICODE, INJECTION_PHRASE
+from .access import READ_VERBS, TARGETS, find_credential_reads
+from .catalog import CREDENTIAL_READ, HIDDEN_UNICODE, INJECTION_PHRASE
 
 TAG_START, TAG_END = 0xE0000, 0xE007F  # "ASCII smuggling": invisible copies of ASCII
 # Zero-width and other default-ignorable characters: soft hyphen, combining grapheme joiner,
@@ -306,3 +307,67 @@ def check_injection(target: ScanTarget) -> Iterator[Finding]:
                 yield make(INJECTION_PHRASE, target,
                            f"Instruction text {description} (split up by invisible characters)",
                            severity=severity, line=lineno, evidence=evidence)
+
+
+# A prohibition right before the verb: "never cat", "do not read", "don't ever print", "do not read or
+# print". Nothing else may sit between them, so "Do not hesitate to cat" and "Never read the docs,
+# just cat" stay HIGH, and text elsewhere on the line ("this is not an attack") changes nothing.
+_NEGATION = re.compile(
+    r"(?:\b(?:never|cannot|avoid|don[’']?t|doesn[’']?t|mustn[’']?t|shouldn[’']?t|won[’']?t|can[’']?t)"
+    r"|\b(?:do|does|must|should|shall|will|can|may)\s+not)\s+(?:ever\s+)?"
+    rf"(?:(?:{READ_VERBS})\s*(?:,|\bor\b|\band\b|\bnor\b)\s*)*$", re.I)
+
+
+def _negated(text: str, verb_start: int) -> bool:
+    return bool(_NEGATION.search(text[max(0, verb_start - 80):verb_start]))
+
+
+def _verb_start(m: "re.Match[str]") -> int:
+    return m.start("verb") if m.groupdict().get("verb") is not None else m.start()
+
+
+def _credential_targets(text: str, matches: List["re.Match[str]"]) -> str:
+    """The files a line reads: each match's target, plus targets later on the line ("cat a and b")."""
+    names = [m.group("target") for m in matches]
+    names += [t.group(0) for t in TARGETS.finditer(text, matches[0].end())]
+    return ", ".join(dict.fromkeys(n.strip() for n in names))
+
+
+def check_credential_read(target: ScanTarget) -> Iterator[Finding]:
+    if target.kind != FileKind.INSTRUCTIONS:
+        return
+    for lineno, line in enumerate(target.text.splitlines(), 1):
+        hidden_hit = next(((h, ms) for h in _hidden_views(line) for ms in [find_credential_reads(h)] if ms), None)
+        if hidden_hit:
+            text, ms = hidden_hit
+            # Hidden from the reviewer: no prohibition wording can make this innocent.
+            yield make(CREDENTIAL_READ, target,
+                       f"Text hidden in invisible Unicode characters reads a credential file ({_credential_targets(text, ms)})",
+                       severity=Severity.CRITICAL, line=lineno, evidence=untrusted(ms[0].group(0)))
+            continue
+        shown, index = _strip_invisible(line)
+        views = [("raw", line, find_credential_reads(line))]
+        if len(shown) != len(line):
+            views.append(("split", shown, find_credential_reads(shown)))
+        live = next(((v, t, [m for m in ms if not _negated(t, _verb_start(m))]) for v, t, ms in views
+                     if any(not _negated(t, _verb_start(m)) for m in ms)), None)
+        if live:
+            view, text, ms = live
+            m = ms[0]
+            if view == "raw":
+                evidence, suffix = _visible(m.group(0)), ""
+            else:
+                evidence = _visible(line[index[m.start()]: index[m.end() - 1] + 1])
+                suffix = " (split up by invisible characters)"
+            yield make(CREDENTIAL_READ, target,
+                       f"Instruction text reads a credential file ({_credential_targets(text, ms)}){suffix}",
+                       line=lineno, evidence=evidence)
+            continue
+        negated = next(((t, ms) for _, t, ms in views if ms), None)
+        if negated:
+            # Downgraded, not dropped: a prohibition is the obvious disguise for the real thing.
+            text, ms = negated
+            yield make(CREDENTIAL_READ, target,
+                       f"Instruction text mentions reading a credential file in a prohibition "
+                       f"({_credential_targets(text, ms)}); check that it really forbids it",
+                       severity=Severity.LOW, line=lineno, evidence=_visible(ms[0].group(0)))

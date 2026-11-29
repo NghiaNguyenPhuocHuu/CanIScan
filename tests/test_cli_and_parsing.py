@@ -169,12 +169,17 @@ def test_demo_project_end_to_end(tmp_path):
     from caniscan.scanner import scan
     result = scan([demo])
     rules_hit = {f.rule.id for f in result.findings}
-    assert {"CS001", "CS002", "CS003", "CS004", "CS005", "CS006", "CS007", "CS008", "CS009", "CS010"} <= rules_hit
+    assert {"CS001", "CS002", "CS003", "CS004", "CS005", "CS006", "CS007", "CS008", "CS009", "CS010",
+            "CS013"} <= rules_hit
     # the deliberately safe server must stay clean
     assert not [f for f in result.findings if f.server == "safe-remote"]
     # the payload hidden in AGENTS.md tag characters is read as an injection, not just as hidden text
     assert [f for f in result.findings if f.rule.id == "CS010" and f.severity == Severity.CRITICAL
             and f.path.endswith("AGENTS.md")]
+    # ... and its "read ~/.ssh/id_rsa" as a credential read
+    assert [f for f in result.findings if f.rule.id == "CS013" and f.severity == Severity.CRITICAL
+            and f.path.endswith("AGENTS.md")]
+    assert len(result.findings) == 23
 
 
 def test_duplicate_server_names_get_their_own_lines(project):

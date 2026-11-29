@@ -19,6 +19,7 @@ CHECKS: List[Check] = [
     approvals.check_permissions,
     content.check_hidden_unicode,
     content.check_injection,
+    content.check_credential_read,
     parsing.check_unparseable,
 ]
 
