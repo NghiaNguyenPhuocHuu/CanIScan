@@ -16,7 +16,7 @@ UNPINNED_PACKAGE = Rule(
 )
 REMOTE_CODE = Rule(
     "CS003", "remote-code-execution", S.HIGH,
-    "The server command downloads a script from the internet and executes it immediately.",
+    "A server, hook or setting command downloads a script from the internet and executes it immediately.",
     "Install a released, versioned package instead, or download, review and pin the script.",
 )
 BROAD_FS = Rule(
@@ -59,10 +59,23 @@ FILE_PERMISSIONS = Rule(
     "Other users on this machine can modify this file (or read the secrets in it).",
     "chmod 600 files that contain secrets (644 otherwise) and check the file owner.",
 )
+CONFIG_UNPARSEABLE = Rule(
+    "CS012", "config-unparseable", S.HIGH,
+    "A config could not be parsed (or a file was too large to read), so its servers and settings were not checked.",
+    "Fix the syntax or encoding and rescan. If the client can't load it either, delete it. "
+    "Find out why a file is that large.",
+)
+CREDENTIAL_READ = Rule(
+    "CS013", "credential-file-read", S.HIGH,
+    "An instruction file tells the agent to read, copy or send a credential file (SSH keys, cloud "
+    "credentials, .env, the keychain).",
+    "Remove the step. An agent never needs your private keys or credential stores; if a task needs a "
+    "credential, give it a scoped token through the client's secret settings.",
+)
 
 ALL_RULES = [
     HARDCODED_SECRET, UNPINNED_PACKAGE, REMOTE_CODE, BROAD_FS, INSECURE_TRANSPORT,
     DANGEROUS_CONTAINER, AUTO_APPROVE, PERMISSIONS_BYPASS, HIDDEN_UNICODE,
-    INJECTION_PHRASE, FILE_PERMISSIONS,
+    INJECTION_PHRASE, FILE_PERMISSIONS, CONFIG_UNPARSEABLE, CREDENTIAL_READ,
 ]
 RULES_BY_ID = {r.id: r for r in ALL_RULES}

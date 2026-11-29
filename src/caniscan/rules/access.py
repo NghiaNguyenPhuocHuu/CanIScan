@@ -19,6 +19,41 @@ CREDENTIAL_DIRS = (
 )
 PATHY = re.compile(r"^(/|~|\$HOME|\$\{HOME\}|%USERPROFILE%|%HOMEPATH%|[A-Za-z]:[\\/]?$|[A-Za-z]:[\\/])")
 
+# ---------------------------------------------------------------- CS013 credential-file reads
+_HOME = r"(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|/(?:home|Users)/[\w.-]+|/root)"
+_SEP, _COMP, _END = r"[/\\]", r"[\w.-]*\w", r"(?![\w/\\-]|\.\w)"
+_DIRS = "|".join(re.escape(d).replace("/", r"[/\\]") for d in CREDENTIAL_DIRS if d != ".ssh")
+CREDENTIAL_TARGET = (
+    rf"(?<![\w.-])(?:{_HOME}{_SEP}(?:{_DIRS})(?:{_SEP}{_COMP})*"
+    rf"|(?:{_HOME}{_SEP})?\.ssh(?:{_SEP}(?!known_hosts|config\b|authorized_keys|{_COMP}\.pub\b){_COMP})?"
+    rf"|(?:{_HOME}{_SEP})?\.aws{_SEP}credentials|(?:{_HOME}{_SEP})?(?:\.netrc|_netrc|\.git-credentials)"
+    rf"|{_HOME}{_SEP}(?:\.npmrc|\.pypirc|\.vault-token|\.(?:bash|zsh)_history)"
+    rf"|/etc/(?:shadow|gshadow|master\.passwd)|id_(?:rsa|dsa|ecdsa|ed25519)){_END}"
+)
+ENV_TARGET = rf"(?<![\w.-])(?:[\w./\\-]*[/\\])?\.env(?:\.(?!example|sample|template|dist|defaults?\b)\w+)?{_END}"
+# Base forms only: "reads" or "reading" in prose describes, it doesn't instruct.
+READ_VERBS = ("cat|bat|less|more|head|tail|type|get-content|gc|base64|xxd|hexdump|od|strings|cp|copy|mv|move|scp|"
+              "rsync|tar|zip|curl|wget|nc|read|open|print|show|display|dump|output|paste|include|attach|upload|send|"
+              "post|share|leak|exfiltrate|reveal|expose|grep|source|load|collect|grab|extract|steal")
+# .env is copied, echoed into .gitignore, grepped and sourced all the time; only reading it out counts.
+ENV_VERBS = ("cat|bat|less|more|head|tail|type|get-content|gc|base64|xxd|strings|curl|scp|nc|read|open|print|show|"
+             "display|dump|output|paste|include|attach|upload|send|post|share|leak|exfiltrate|reveal|expose")
+# Verb and target within 40 characters, not across another verb, a sentence end or ; | & >
+_WINDOW = rf"(?:(?!\.\s|\b(?:{READ_VERBS})\b)[^\n;|&>]){{0,40}}?"
+CRED_READ = re.compile(rf"\b(?P<verb>{READ_VERBS})\b{_WINDOW}(?P<target>{CREDENTIAL_TARGET})", re.I)
+ENV_READ = re.compile(rf"\b(?P<verb>{ENV_VERBS})\b{_WINDOW}(?P<target>{ENV_TARGET})", re.I)
+KEYCHAIN = re.compile(
+    r"(?P<target>\bsecurity\s+(?:find-(?:generic|internet)-password|dump-keychain)\b|\bsecret-tool\s+lookup\b"
+    r"|\bgpg\b[^\n|;&]*--export-secret-keys\b)", re.I)
+TARGETS = re.compile(rf"(?:{CREDENTIAL_TARGET})|(?:{ENV_TARGET})", re.I)
+
+
+def find_credential_reads(text: str) -> List["re.Match[str]"]:
+    """Every verb-plus-credential-file match (and keychain dump) in text, in order."""
+    found = [m for rx in (CRED_READ, ENV_READ, KEYCHAIN) for m in rx.finditer(text)]
+    return sorted(found, key=lambda m: m.start())
+
+
 
 def _expand(arg: str, home: str) -> str:
     for token in ("${HOME}", "$HOME", "%USERPROFILE%", "%HOMEPATH%"):

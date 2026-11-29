@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, List, Optional, Sequence
+from typing import Iterable, List, Optional, Sequence, Set, Tuple
 
 from .discovery import discover
 from .models import FileKind, Finding, ScanTarget, Severity
@@ -54,13 +55,40 @@ def _check_file_permissions(target: ScanTarget, has_secret: bool) -> Iterable[Fi
     except OSError:
         return []
     if mode & stat.S_IWOTH:
-        what = "add an MCP server (code execution as you)" if target.kind == FileKind.CONFIG else "inject agent instructions"
+        what = {FileKind.CONFIG: "add an MCP server (code execution as you)",
+                FileKind.SCRIPT: "change a command your agent runs automatically"}.get(target.kind, "inject agent instructions")
         return [make(FILE_PERMISSIONS, target, f"File is world-writable: any local user can {what}",
                      severity=Severity.HIGH, evidence=oct(mode & 0o777))]
     if has_secret and mode & stat.S_IROTH:
         return [make(FILE_PERMISSIONS, target, "File contains secrets and is readable by every local user",
                      evidence=oct(mode & 0o777))]
     return []
+
+
+def _run_checks(target: ScanTarget, errors: List[str]) -> List[Finding]:
+    found: List[Finding] = []
+    for check in CHECKS:
+        try:
+            found.extend(check(target))
+        except Exception as exc:  # one buggy rule must not kill the scan
+            errors.append(f"{target.display_path}: rule {check.__module__}.{check.__name__} crashed: {exc!r}")
+    return found
+
+
+def _check_target(target: ScanTarget, errors: List[str]) -> List[Finding]:
+    """All findings for one file: its main text plus every alternative reading of it."""
+    found = _run_checks(target, errors)
+    seen: Set[Tuple[str, Optional[int], str]] = {(f.rule.id, f.line, f.message) for f in found}
+    for text, offset in target.alt_views:
+        view = dataclasses.replace(target, text=text, data=None, servers=[], alt_views=[], hooks=[])
+        for f in _run_checks(view, errors):
+            if f.line is not None:
+                f.line += offset
+            key = (f.rule.id, f.line, f.message)
+            if key not in seen:  # the same finding from two readings is reported once
+                seen.add(key)
+                found.append(f)
+    return found
 
 
 def scan(
@@ -71,18 +99,13 @@ def scan(
 ) -> ScanResult:
     ignored = {i.upper() for i in ignore}
     result = ScanResult()
-    for path, kind in discover(paths, include_global):
+    for path, kind in discover(paths, include_global, result.errors):
         target = load_target(path, kind, display_path(path))
         result.targets.append(target)
         if target.parse_error:
             result.errors.append(f"{target.display_path}: {target.parse_error}")
 
-        found: List[Finding] = []
-        for check in CHECKS:
-            try:
-                found.extend(check(target))
-            except Exception as exc:  # one buggy rule must not kill the scan
-                result.errors.append(f"{target.display_path}: rule {check.__module__}.{check.__name__} crashed: {exc!r}")
+        found = _check_target(target, result.errors)
         has_secret = any(f.rule is HARDCODED_SECRET for f in found)
         found.extend(_check_file_permissions(target, has_secret))
         result.findings.extend(found)

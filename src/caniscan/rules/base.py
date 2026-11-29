@@ -3,9 +3,35 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import List, Optional, Tuple
 
 from ..models import Finding, McpServer, Rule, ScanTarget, Severity, normalize_executable
+
+
+# Format, control, surrogate and line/paragraph separator characters, plus the invisible
+# selectors and all of plane 14 (tags, VS17-256 and the unassigned rest, which renders as nothing).
+# Other unassigned code points (Cn) are left alone: newer emoji are Cn on old Pythons.
+_ESCAPE_CATEGORIES = {"Cc", "Cf", "Cs", "Zl", "Zp"}
+
+
+def needs_escape(ch: str) -> bool:
+    cp = ord(ch)
+    return (unicodedata.category(ch) in _ESCAPE_CATEGORIES or 0xFE00 <= cp <= 0xFE0F
+            or 0xE0000 <= cp <= 0xEFFFF or cp == 0x034F)
+
+
+def escape_char(ch: str) -> str:
+    return f"\u27e8U+{ord(ch):04X}\u27e9"
+
+
+def printable(text: str) -> str:
+    """Text that is safe to put in any report: invisible and control characters become ⟨U+XXXX⟩.
+
+    Reports are read by people (terminals interpret escape sequences) and, more and more, by
+    agents (which read invisible characters). Neither should get the scanned file's payload back.
+    """
+    return "".join(escape_char(ch) if needs_escape(ch) else ch for ch in text)
 
 
 def make(
@@ -22,10 +48,10 @@ def make(
         rule=rule,
         severity=severity or rule.severity,
         path=target.display_path,
-        message=message,
+        message=printable(message),
         line=line,
-        server=server,
-        evidence=evidence,
+        server=printable(server) if server is not None else None,
+        evidence=printable(evidence) if evidence is not None else None,
     )
 
 

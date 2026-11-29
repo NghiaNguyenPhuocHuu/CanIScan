@@ -94,6 +94,25 @@ def normalize_executable(cmd: str) -> str:
 class FileKind:
     CONFIG = "config"  # JSON/TOML agent or MCP configuration
     INSTRUCTIONS = "instructions"  # AGENTS.md, CLAUDE.md, .cursorrules, ...
+    SCRIPT = "script"  # hook scripts: executed by the agent client, not read by the model
+
+
+@dataclass
+class HookCommand:
+    """A shell command an agent client runs on its own: a hook, a status line, a key helper."""
+
+    where: str  # e.g. "Hook 'PreToolUse'" or "Setting 'apiKeyHelper'"
+    command: str
+    line: Optional[int] = None
+
+
+class ParseFailure:
+    """Why a file could not be fully checked."""
+
+    UNPARSEABLE = "unparseable"  # a config with a syntax error
+    TOO_LARGE = "too-large"  # over MAX_FILE_BYTES, never read
+    UNREADABLE = "unreadable"  # permissions, a vanished file, ...
+    NO_TOML = "no-toml"  # TOML config on Python < 3.11 without tomli
 
 
 @dataclass
@@ -105,6 +124,13 @@ class ScanTarget:
     servers: List[McpServer] = field(default_factory=list)
     parse_error: Optional[str] = None
     display_path: str = ""
+    parse_failure: Optional[str] = None  # a ParseFailure value when parse_error is set
+    parse_error_line: Optional[int] = None
+    encoding: str = "utf-8"
+    # Other readings of the same file, scanned as well: (text, line offset). A UTF-16 file is also
+    # read as UTF-8, because the scanner can't know which decoding the agent will use.
+    alt_views: List[Tuple[str, int]] = field(default_factory=list)
+    hooks: List[HookCommand] = field(default_factory=list)
 
     def line_of(self, needle: Optional[str], start_line: Optional[int] = None) -> Optional[int]:
         """1-based line of the first occurrence of `needle` (optionally at/after start_line)."""

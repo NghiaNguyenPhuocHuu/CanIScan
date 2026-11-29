@@ -11,11 +11,13 @@ Supported shapes:
 
 from __future__ import annotations
 
+import codecs
 import json
+import re
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from .models import FileKind, McpServer, ScanTarget
+from .models import FileKind, HookCommand, McpServer, ParseFailure, ScanTarget
 
 try:  # Python 3.11+
     import tomllib  # type: ignore[import-not-found]
@@ -101,6 +103,44 @@ def _strip_trailing_commas(text: str) -> str:
     return "".join(out)
 
 
+# UTF-32-LE must come before UTF-16-LE: FF FE 00 00 starts with FF FE.
+_BOMS = (
+    (codecs.BOM_UTF32_LE, "utf-32-le"),
+    (codecs.BOM_UTF32_BE, "utf-32-be"),
+    (codecs.BOM_UTF8, "utf-8-sig"),
+    (codecs.BOM_UTF16_LE, "utf-16-le"),
+    (codecs.BOM_UTF16_BE, "utf-16-be"),
+)
+
+
+def _sniff_utf16(raw: bytes) -> Optional[str]:
+    """UTF-16 without a BOM: mostly-ASCII text puts a NUL in every other byte."""
+    head = raw[:4096]
+    pairs = len(head) // 2
+    if pairs < 2:
+        return None
+    odd = head[1::2].count(0)
+    even = head[0::2].count(0)
+    if odd >= 0.3 * pairs and even <= 0.05 * pairs:
+        return "utf-16-le"
+    if even >= 0.3 * pairs and odd <= 0.05 * pairs:
+        return "utf-16-be"
+    return None
+
+
+def decode_bytes(raw: bytes) -> Tuple[str, str]:
+    """Decode a file the way an editor would: by BOM, then by a UTF-16 sniff, else UTF-8.
+
+    Returns (text without the BOM, encoding name). Undecodable bytes become U+FFFD.
+    """
+    for bom, encoding in _BOMS:
+        if raw.startswith(bom):
+            codec = "utf-8" if encoding == "utf-8-sig" else encoding
+            return raw[len(bom):].decode(codec, "replace"), encoding
+    encoding = _sniff_utf16(raw) or "utf-8"
+    return raw.decode(encoding, "replace"), encoding
+
+
 def load_jsonc(text: str) -> Any:
     text = text.lstrip("﻿")
     try:
@@ -169,30 +209,122 @@ def extract_servers(data: Any) -> List[McpServer]:
     return servers
 
 
+def _error_line(exc: Exception, text: str) -> Optional[int]:
+    """1-based line a parser complained about, if it says. strip_jsonc keeps line numbers intact."""
+    lineno = getattr(exc, "lineno", None)
+    if isinstance(lineno, int) and lineno > 0:
+        return lineno
+    msg = str(exc)
+    m = re.search(r"\bline (\d+)", msg)
+    if m:
+        return int(m.group(1))
+    if "end of document" in msg.lower():
+        return max(1, text.count("\n") + (0 if text.endswith("\n") else 1))
+    return None
+
+
+def _toml_value_line(text: str, key: str) -> Optional[int]:
+    """Line offset of a TOML string value: the key's line, or the next one for a multi-line string."""
+    m = re.search(rf'^[ \t]*"?{re.escape(key)}"?[ \t]*=(.*)$', text, re.M)
+    if not m:
+        return None
+    line = text.count("\n", 0, m.start()) + 1
+    return line if m.group(1).strip() in ('"""', "'''") else line - 1
+
+
+def _toml_prompt_views(target: ScanTarget) -> None:
+    """Gemini command files: the model reads the parsed prompt, so scan that too.
+
+    TOML escapes ("Ign\\u006fre", "\\U000E0049") are invisible to a raw-text scan.
+    """
+    if tomllib is None:
+        return
+    try:
+        data = tomllib.loads(target.text)
+    except Exception:
+        return
+    for key in ("prompt", "description"):
+        value = data.get(key)
+        offset = _toml_value_line(target.text, key)
+        if isinstance(value, str) and offset is not None:
+            target.alt_views.append((value, offset))
+
+
+# Settings whose value is a command the client runs by itself (Claude Code).
+COMMAND_SETTINGS = ("apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper")
+
+
+def _commands(node: Any) -> Iterable[str]:
+    """Every string under a "command" key, at any depth (Claude and Cursor hook shapes differ)."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == "command" and isinstance(v, str):
+                yield v
+            else:
+                yield from _commands(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _commands(v)
+
+
+def extract_hooks(data: Any) -> List[Tuple[str, str, Tuple[str, ...]]]:
+    """(where, command, key path) for each command a client runs without asking."""
+    out: List[Tuple[str, str, Tuple[str, ...]]] = []
+    if not isinstance(data, dict):
+        return out
+    hooks = data.get("hooks")
+    if isinstance(hooks, dict):
+        for event, spec in hooks.items():
+            out.extend((f"Hook '{event}'", cmd, ("hooks", str(event))) for cmd in _commands(spec))
+    status = data.get("statusLine")
+    if isinstance(status, dict) and isinstance(status.get("command"), str):
+        out.append(("Setting 'statusLine'", status["command"], ("statusLine",)))
+    for key in COMMAND_SETTINGS:
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            out.append((f"Setting '{key}'", value, (key,)))
+    return out
+
+
 def load_target(path: Path, kind: str, display_path: str = "") -> ScanTarget:
     target = ScanTarget(path=path, kind=kind, display_path=display_path or str(path))
     try:
-        if path.stat().st_size > MAX_FILE_BYTES:
-            target.parse_error = "file too large, skipped"
+        size = path.stat().st_size
+        if size > MAX_FILE_BYTES:
+            target.parse_error = f"file too large ({size} bytes, limit {MAX_FILE_BYTES}), skipped"
+            target.parse_failure = ParseFailure.TOO_LARGE
             return target
-        target.text = path.read_text(encoding="utf-8", errors="replace")
+        raw = path.read_bytes()
     except OSError as exc:
         target.parse_error = f"cannot read: {exc.strerror or exc}"
+        target.parse_failure = ParseFailure.UNREADABLE
         return target
+    target.text, target.encoding = decode_bytes(raw)
+    if target.encoding not in ("utf-8", "utf-8-sig") and kind != FileKind.CONFIG:
+        # Parser-differential defence: a "UTF-16" file may really be UTF-8 behind a stray BOM, and
+        # a model that is handed the raw bytes reads that. Scan both readings.
+        target.alt_views.append((raw.decode("utf-8", "replace"), 0))
 
+    if kind == FileKind.INSTRUCTIONS and path.suffix.lower() == ".toml":
+        _toml_prompt_views(target)
     if kind != FileKind.CONFIG or not target.text.strip():
         return target
     try:
         if path.suffix.lower() == ".toml":
             if tomllib is None:
                 target.parse_error = "TOML parsing needs Python 3.11+ or the 'tomli' package"
+                target.parse_failure = ParseFailure.NO_TOML
                 return target
             target.data = tomllib.loads(target.text)
         else:
             target.data = load_jsonc(target.text)
     except Exception as exc:  # malformed user config should never crash the scan
         target.parse_error = f"could not parse: {exc}"
+        target.parse_failure = ParseFailure.UNPARSEABLE
+        target.parse_error_line = _error_line(exc, target.text)
         return target
+    target.hooks = [HookCommand(where, cmd, target.line_of(cmd, target.locate(key_path)))
+                    for where, cmd, key_path in extract_hooks(target.data)]
     target.servers = extract_servers(target.data)
     for server in target.servers:
         server.line = (

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
-from typing import Iterable, Iterator, List, Optional, Tuple
+from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from .models import FileKind
 
@@ -23,7 +23,12 @@ SETTINGS_FILES = {
     (".claude", "settings.local.json"),
     (".gemini", "settings.json"),
     (".codex", "config.toml"),
+    (".vscode", "settings.json"),  # workspace settings can hold "mcp": {"servers": ...}
+    ("hooks", "hooks.json"),  # Claude Code plugin hooks
+    (".cursor", "hooks.json"),
 }
+HOOK_DIRS = ((".claude", "hooks"), (".cursor", "hooks"))
+SCRIPT_SUFFIXES = (".sh", ".bash", ".zsh", ".ps1")
 INSTRUCTION_NAMES = {
     "agents.md",
     "claude.md",
@@ -33,7 +38,20 @@ INSTRUCTION_NAMES = {
     ".windsurfrules",
     ".clinerules",
     "copilot-instructions.md",
+    "skill.md",  # Claude Code / Agent Skills, in .claude/skills or in a plugin's skills/
+    ".roorules",
 }
+# Never instructions or configs, even inside a rules folder.
+BINARY_SUFFIXES = {
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip", ".gz", ".tar", ".woff", ".woff2",
+    ".ttf", ".otf", ".mp4", ".so", ".dylib", ".exe", ".bin",
+}
+# Agent folders whose Markdown files are all read by the agent: (.claude, skills) must be
+# consecutive ancestors, so ~/code/skills/repo/commands/x.md is not picked up.
+MARKDOWN_DIRS = ((".claude", "skills"), (".claude", "commands"), (".claude", "agents"), (".kiro", "steering"))
+GLOBAL_DIRS = ("skills", "commands", "agents", "hooks")  # under ~/.claude; never walk ~/.claude itself
+GLOBAL_ENTRY_FILE_LIMIT = 2000  # per skill/command entry, so one huge folder can't starve the rest
+GLOBAL_TOTAL_FILE_LIMIT = 20000
 SKIP_DIRS = {
     ".git", "node_modules", ".venv", "venv", "env", "__pycache__", "dist", "build",
     ".tox", ".nox", ".mypy_cache", ".pytest_cache", ".ruff_cache", "site-packages", "target",
@@ -42,13 +60,32 @@ SKIP_DIRS = {
 Found = Tuple[Path, str]
 
 
+def _seq_in(dirs: Sequence[str], seq: Sequence[str]) -> bool:
+    """Whether `seq` appears as consecutive entries of `dirs`."""
+    n = len(seq)
+    return any(tuple(dirs[i:i + n]) == tuple(seq) for i in range(len(dirs) - n + 1))
+
+
 def classify(path: Path) -> Optional[str]:
     name = path.name
     low = name.lower()
+    if path.suffix.lower() in BINARY_SUFFIXES:
+        return None
     if name in CONFIG_NAMES or (path.parent.name, name) in SETTINGS_FILES:
         return FileKind.CONFIG
-    if low in INSTRUCTION_NAMES:
+    if low in INSTRUCTION_NAMES or low.startswith((".roorules-", ".clinerules-")):
         return FileKind.INSTRUCTIONS
+    dirs = [d.lower() for d in path.parts[:-1]]
+    if low.endswith(".md") and any(_seq_in(dirs, seq) for seq in MARKDOWN_DIRS):
+        return FileKind.INSTRUCTIONS
+    if any(_seq_in(dirs, seq) for seq in HOOK_DIRS):
+        return None if name.startswith(".") else FileKind.SCRIPT
+    if low.endswith(".toml") and _seq_in(dirs, (".gemini", "commands")):
+        return FileKind.INSTRUCTIONS  # the prompt is read by the model; see parsers.load_target
+    # Roo Code reads every file in .roo/rules/ and .roo/rules-<mode>/
+    for i in range(len(dirs) - 1):
+        if dirs[i] == ".roo" and (dirs[i + 1] == "rules" or dirs[i + 1].startswith("rules-")):
+            return None if name.startswith(".") else FileKind.INSTRUCTIONS
     parts = set(path.parts[:-1])
     if low.endswith(".mdc") and ".cursor" in parts:
         return FileKind.INSTRUCTIONS
@@ -66,17 +103,67 @@ def classify_explicit(path: Path) -> str:
         return kind
     if path.suffix.lower() in (".json", ".jsonc", ".toml"):
         return FileKind.CONFIG
+    if path.suffix.lower() in SCRIPT_SUFFIXES:
+        return FileKind.SCRIPT
     return FileKind.INSTRUCTIONS
 
 
-def walk(root: Path) -> Iterator[Found]:
-    for dirpath, dirnames, filenames in os.walk(root):
+def walk(
+    root: Path,
+    follow_links: bool = False,
+    limit: Optional[int] = None,
+    warnings: Optional[List[str]] = None,
+    stats: Optional[Dict[str, int]] = None,
+) -> Iterator[Found]:
+    """Classified files under root. With `limit`, stop after that many files (classified or not)."""
+    seen_dirs = set()
+    count = 0
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=follow_links):
+        if follow_links:  # a symlink back up the tree would loop forever
+            real = os.path.realpath(dirpath)
+            if real in seen_dirs:
+                dirnames[:] = []
+                continue
+            seen_dirs.add(real)
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
         for fname in sorted(filenames):
+            if limit is not None and count >= limit:
+                if warnings is not None:
+                    warnings.append(f"{root}: stopped after {limit} files; the rest was not scanned")
+                return
+            count += 1
+            if stats is not None:
+                stats["files"] = stats.get("files", 0) + 1
             p = Path(dirpath) / fname
             kind = classify(p)
             if kind:
                 yield p, kind
+
+
+def _walk_global_dir(d: Path, warnings: Optional[List[str]]) -> Iterator[Found]:
+    """~/.claude/skills and friends: each entry walked on its own, following symlinks, with caps.
+
+    os.walk is top-down, so a skill's SKILL.md is reached before anything nested in it.
+    """
+    try:
+        entries = sorted(d.iterdir())
+    except OSError:
+        return
+    stats: Dict[str, int] = {"files": 0}
+    for entry in entries:
+        remaining = GLOBAL_TOTAL_FILE_LIMIT - stats["files"]
+        if remaining <= 0:
+            if warnings is not None:
+                warnings.append(f"{d}: stopped after {GLOBAL_TOTAL_FILE_LIMIT} files; the rest was not scanned")
+            return
+        if entry.is_dir():
+            yield from walk(entry, follow_links=True, limit=min(GLOBAL_ENTRY_FILE_LIMIT, remaining),
+                            warnings=warnings, stats=stats)
+        elif entry.is_file():
+            stats["files"] += 1
+            kind = classify(entry)
+            if kind:
+                yield entry, kind
 
 
 def _app_data_dir(home: Path) -> Path:
@@ -98,8 +185,10 @@ def global_candidates(home: Optional[Path] = None) -> List[Found]:
         (app / "Claude" / "claude_desktop_config.json", cfg),
         (home / ".claude.json", cfg),
         (home / ".claude" / "settings.json", cfg),
+        (home / ".claude" / "settings.local.json", cfg),
         (home / ".claude" / "CLAUDE.md", ins),
         (home / ".cursor" / "mcp.json", cfg),
+        (home / ".cursor" / "hooks.json", cfg),
         (home / ".codeium" / "windsurf" / "mcp_config.json", cfg),
         (home / ".gemini" / "settings.json", cfg),
         (home / ".gemini" / "GEMINI.md", ins),
@@ -113,7 +202,7 @@ def global_candidates(home: Optional[Path] = None) -> List[Found]:
     ]
 
 
-def discover(paths: Iterable[Path], include_global: bool) -> List[Found]:
+def discover(paths: Iterable[Path], include_global: bool, warnings: Optional[List[str]] = None) -> List[Found]:
     found: List[Found] = []
     seen = set()
 
@@ -136,4 +225,9 @@ def discover(paths: Iterable[Path], include_global: bool) -> List[Found]:
         for p, kind in global_candidates():
             if p.is_file():
                 add(p, kind)
+        for name in GLOBAL_DIRS:
+            d = Path.home() / ".claude" / name
+            if d.is_dir():
+                for p, kind in _walk_global_dir(d, warnings):
+                    add(p, kind)
     return found
