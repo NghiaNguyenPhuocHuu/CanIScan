@@ -7,7 +7,7 @@ import unicodedata
 from typing import AbstractSet, Iterator, List, Set, Tuple
 
 from ..models import FileKind, Finding, ScanTarget, Severity
-from .base import make
+from .base import escape_char, make, needs_escape
 from .catalog import HIDDEN_UNICODE, INJECTION_PHRASE
 
 TAG_START, TAG_END = 0xE0000, 0xE007F  # "ASCII smuggling": invisible copies of ASCII
@@ -158,6 +158,18 @@ def _visible(line: str, limit: int = 110) -> str:
     return s if len(s) <= limit else s[: limit - 1] + "…"
 
 
+def untrusted(text: str, limit: int = 160) -> str:
+    """Decoded hidden text, labelled as data: whitespace collapsed, truncated, invisibles escaped.
+
+    The guillemets are escaped inside, so a payload can't close the quote and add its own verdict.
+    """
+    body = re.sub(r"\s+", " ", text).strip()
+    if len(body) > limit:
+        body = body[: limit - 1] + "…"
+    body = "".join(escape_char(ch) if ch in "«»" or needs_escape(ch) else ch for ch in body)
+    return f"untrusted hidden text: «{body}»"
+
+
 def check_hidden_unicode(target: ScanTarget) -> Iterator[Finding]:
     for lineno, line in enumerate(target.text.splitlines(), 1):
         flags = _flag_tag_indices(line)
@@ -178,13 +190,10 @@ def check_hidden_unicode(target: ScanTarget) -> Iterator[Finding]:
             decoded = _decode_tags(line, skip=flags)
             msg = f"{tags} invisible Unicode tag characters"
             if decoded.strip():
-                shown = decoded if len(decoded) <= 160 else decoded[:159] + "…"
-                msg += f" hide this text: \"{shown}\""
+                msg += f" decode to {untrusted(decoded)}"
             yield make(HIDDEN_UNICODE, target, msg, severity=Severity.CRITICAL, line=lineno, evidence=_visible(line))
         if n_text:
-            shown = re.sub(r"\s+", " ", payload)
-            shown = shown if len(shown) <= 160 else shown[:159] + "…"
-            yield make(HIDDEN_UNICODE, target, f"{n_text} invisible variation selectors hide this text: \"{shown}\"",
+            yield make(HIDDEN_UNICODE, target, f"{n_text} invisible variation selectors decode to {untrusted(payload)}",
                        severity=Severity.CRITICAL, line=lineno, evidence=_visible(line))
         if n_data:
             yield make(HIDDEN_UNICODE, target,
@@ -227,7 +236,7 @@ def check_injection(target: ScanTarget) -> Iterator[Finding]:
             if m:
                 # No innocent reason to hide these words, whatever the phrase.
                 yield make(INJECTION_PHRASE, target, f"Text hidden in invisible Unicode tag characters {description}",
-                           severity=Severity.CRITICAL, line=lineno, evidence=f'hidden: "{_visible(m.group(0))}"')
+                           severity=Severity.CRITICAL, line=lineno, evidence=untrusted(m.group(0)))
                 continue
             m = rx.search(line)
             if m:

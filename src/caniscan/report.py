@@ -13,6 +13,7 @@ from urllib.parse import quote
 from . import __version__
 from .models import Severity
 from .rules import ALL_RULES
+from .rules.base import printable
 from .scanner import ScanResult
 
 REPO_URL = "https://github.com/NghiaNguyenPhuocHuu/CanIScan"
@@ -47,7 +48,7 @@ def render_text(result: ScanResult, color: bool = False) -> str:
         lines.append("No agent or MCP configuration files found.")
     explained = set()
     for path, group in groupby(result.findings, key=lambda f: f.path):
-        lines.append(c(BOLD, path))
+        lines.append(c(BOLD, printable(path)))
         for f in group:
             sev = c(COLORS[f.severity], f" {f.severity.name:<8}")
             loc = c(DIM, f"  (line {f.line})") if f.line else ""
@@ -60,7 +61,7 @@ def render_text(result: ScanResult, color: bool = False) -> str:
         lines.append("")
 
     for err in result.errors:
-        lines.append(c(DIM, f"warning: {err}"))
+        lines.append(c(DIM, f"warning: {printable(err)}"))
     if result.errors:
         lines.append("")
 
@@ -78,9 +79,10 @@ def render_json(result: ScanResult) -> str:
         "tool": "caniscan",
         "version": __version__,
         "summary": {"files": len(result.targets), "servers": result.server_count, **result.counts()},
-        "files": [{"path": t.display_path, "kind": t.kind, "servers": [s.name for s in t.servers]} for t in result.targets],
-        "findings": [f.to_dict() for f in result.findings],
-        "errors": result.errors,
+        "files": [{"path": printable(t.display_path), "kind": t.kind, "servers": [printable(s.name) for s in t.servers]}
+                  for t in result.targets],
+        "findings": [dict(f.to_dict(), path=printable(f.path)) for f in result.findings],
+        "errors": [printable(e) for e in result.errors],
     }
     return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
 
@@ -96,12 +98,24 @@ def _uri(path: str) -> str:
     Stripping "~/" would make ~/.cursor/mcp.json look like .cursor/mcp.json inside the repo,
     and GitHub would pin the finding on the wrong (or a missing) file.
     """
-    if path.startswith("~/"):
-        return (Path.home() / path[2:]).as_uri()
-    p = Path(path)
-    if p.is_absolute():
-        return p.as_uri()
-    return quote(PurePath(path).as_posix())
+    try:
+        if path.startswith("~/"):
+            return (Path.home() / path[2:]).as_uri()
+        p = Path(path)
+        if p.is_absolute():
+            return p.as_uri()
+    except (UnicodeEncodeError, ValueError):  # a lone surrogate that the filesystem encoding can't take
+        return "file://" + _quote(PurePath(path).as_posix())
+    return _quote(PurePath(path).as_posix())
+
+
+def _quote(posix: str) -> str:
+    """Percent-encode a path. Undecodable filename bytes (surrogateescape) are encoded as the original
+    bytes; any other lone surrogate as its UTF-8 bytes, so the URI never holds raw invisible text."""
+    try:
+        return quote(posix, errors="surrogateescape")
+    except UnicodeEncodeError:
+        return quote(posix, errors="surrogatepass")
 
 
 def render_sarif(result: ScanResult) -> str:
