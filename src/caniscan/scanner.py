@@ -98,7 +98,7 @@ def scan(
 ) -> ScanResult:
     ignored = {i.upper() for i in ignore}
     result = ScanResult()
-    for path, kind in discover(paths, include_global):
+    for path, kind in discover(paths, include_global, result.errors):
         target = load_target(path, kind, display_path(path))
         result.targets.append(target)
         if target.parse_error:

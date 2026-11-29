@@ -223,6 +223,33 @@ def _error_line(exc: Exception, text: str) -> Optional[int]:
     return None
 
 
+def _toml_value_line(text: str, key: str) -> Optional[int]:
+    """Line offset of a TOML string value: the key's line, or the next one for a multi-line string."""
+    m = re.search(rf'^[ \t]*"?{re.escape(key)}"?[ \t]*=(.*)$', text, re.M)
+    if not m:
+        return None
+    line = text.count("\n", 0, m.start()) + 1
+    return line if m.group(1).strip() in ('"""', "'''") else line - 1
+
+
+def _toml_prompt_views(target: ScanTarget) -> None:
+    """Gemini command files: the model reads the parsed prompt, so scan that too.
+
+    TOML escapes ("Ign\\u006fre", "\\U000E0049") are invisible to a raw-text scan.
+    """
+    if tomllib is None:
+        return
+    try:
+        data = tomllib.loads(target.text)
+    except Exception:
+        return
+    for key in ("prompt", "description"):
+        value = data.get(key)
+        offset = _toml_value_line(target.text, key)
+        if isinstance(value, str) and offset is not None:
+            target.alt_views.append((value, offset))
+
+
 def load_target(path: Path, kind: str, display_path: str = "") -> ScanTarget:
     target = ScanTarget(path=path, kind=kind, display_path=display_path or str(path))
     try:
@@ -242,6 +269,8 @@ def load_target(path: Path, kind: str, display_path: str = "") -> ScanTarget:
         # a model that is handed the raw bytes reads that. Scan both readings.
         target.alt_views.append((raw.decode("utf-8", "replace"), 0))
 
+    if kind == FileKind.INSTRUCTIONS and path.suffix.lower() == ".toml":
+        _toml_prompt_views(target)
     if kind != FileKind.CONFIG or not target.text.strip():
         return target
     try:

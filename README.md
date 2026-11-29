@@ -94,13 +94,14 @@ python examples/make_demo.py /tmp/demo && caniscan /tmp/demo
 
 | Client | Files |
 |--------|-------|
-| Claude Desktop / Claude Code | `claude_desktop_config.json`, `.mcp.json`, `~/.claude.json`, `.claude/settings*.json`, `CLAUDE.md` |
+| Claude Desktop / Claude Code | `claude_desktop_config.json`, `.mcp.json`, `~/.claude.json`, `.claude/settings*.json` (and `~/.claude/settings.local.json`), `CLAUDE.md`, skills (`SKILL.md` anywhere, every `.md` under `.claude/skills/`), commands and subagents (`.claude/commands/**/*.md`, `.claude/agents/*.md`), including `~/.claude/{skills,commands,agents}` with `--global` |
 | Cursor | `.cursor/mcp.json`, `~/.cursor/mcp.json`, `.cursorrules`, `.cursor/rules/*.mdc` |
-| VS Code / Copilot | `.vscode/mcp.json`, user `mcp.json` / `settings.json`, `copilot-instructions.md`, `*.instructions.md` |
+| VS Code / Copilot | `.vscode/mcp.json`, `.vscode/settings.json` (`mcp.servers`), user `mcp.json` / `settings.json`, `copilot-instructions.md`, `*.instructions.md`, `*.prompt.md` |
 | Windsurf | `~/.codeium/windsurf/mcp_config.json`, `.windsurfrules` |
-| Cline / Roo | `cline_mcp_settings.json`, `mcp_settings.json`, `.roo/mcp.json`, `.clinerules` |
-| Gemini CLI | `.gemini/settings.json`, `GEMINI.md` |
+| Cline / Roo | `cline_mcp_settings.json`, `mcp_settings.json`, `.roo/mcp.json`, `.clinerules`, `.clinerules-*`, `.roorules`, `.roorules-*`, every file in `.roo/rules/` and `.roo/rules-<mode>/` |
+| Gemini CLI | `.gemini/settings.json`, `GEMINI.md`, `.gemini/commands/**/*.toml` (the parsed `prompt` is scanned too, so TOML escapes can't hide text) |
 | Codex CLI | `.codex/config.toml`, `AGENTS.md` |
+| Kiro | `.kiro/steering/*.md` |
 | Zed | `~/.config/zed/settings.json` |
 
 JSON with comments and trailing commas (VS Code style) is supported. Files are decoded by their byte order mark (UTF-8, UTF-16, UTF-32), and UTF-16 without a BOM is detected; a UTF-16 instruction file is also scanned as UTF-8, in case the BOM is a decoy. `node_modules`, `.git` and virtualenvs are skipped.
