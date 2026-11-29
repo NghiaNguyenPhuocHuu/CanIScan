@@ -15,6 +15,9 @@ TAG_START, TAG_END = 0xE0000, 0xE007F  # "ASCII smuggling": invisible copies of 
 # invisible operators (function application, times, separator, plus). ZWJ is handled on its own.
 ZERO_WIDTH = {0x200B, 0x200C, 0x2060, 0x180E, 0xFEFF, 0x00AD, 0x034F} | set(range(0x2061, 0x2065))
 ZWJ, VS15, VS16 = 0x200D, 0xFE0E, 0xFE0F
+# Left-to-right, right-to-left and Arabic letter marks. Normal in RTL writing; they can't reorder
+# runs the way the Trojan Source controls do, so they are never bidi HIGH.
+MARKS = {0x200E, 0x200F, 0x061C}
 KEYCAP_BASES = set("#*0123456789")
 EMOJI_BASES_OUTSIDE_SYMBOLS = {0x203C, 0x2049, 0x2139, 0x3030, 0x303D}  # ‼ ⁉ ℹ 〰 〽
 BIDI = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A))  # Trojan Source
@@ -53,6 +56,18 @@ def _hidden_zwj(line: str, i: int) -> bool:
         return True
     return (bool(prev and nxt) and unicodedata.category(prev)[0] in "LN"
             and unicodedata.category(nxt)[0] in "LN")
+
+
+def _is_rtl(ch: str) -> bool:
+    return unicodedata.bidirectional(ch) in ("R", "AL")
+
+
+def _in_ltr_word(line: str, i: int) -> bool:
+    """A mark between two letters/digits that are not right-to-left: inside an LTR word."""
+    prev = line[i - 1] if i else ""
+    nxt = line[i + 1] if i + 1 < len(line) else ""
+    return (bool(prev and nxt) and unicodedata.category(prev)[0] in "LN" and unicodedata.category(nxt)[0] in "LN"
+            and not _is_rtl(prev) and not _is_rtl(nxt))
 
 
 def _is_cjk_ideograph(cp: int) -> bool:
@@ -185,6 +200,7 @@ def check_hidden_unicode(target: ScanTarget) -> Iterator[Finding]:
     for lineno, line in enumerate(target.text.splitlines(), 1):
         flags = _flag_tag_indices(line)
         tags, zw, bidi = 0, 0, 0
+        rtl: Optional[bool] = None  # computed only when a mark shows up
         for idx, ch in enumerate(line):
             cp = ord(ch)
             if TAG_START <= cp <= TAG_END:
@@ -195,6 +211,13 @@ def check_hidden_unicode(target: ScanTarget) -> Iterator[Finding]:
                 zw += 1
             elif cp == ZWJ and _hidden_zwj(line, idx):
                 zw += 1
+            elif cp in MARKS:
+                if rtl is None:
+                    rtl = any(_is_rtl(c) for c in line)
+                # An attacker can add an RTL letter to earn the exemption, but gains nothing:
+                # a mark carries no payload, and CS010 strips it before matching anyway.
+                if not rtl or _in_ltr_word(line, idx):
+                    zw += 1
         payload, n_text, n_data, stray = _variation_selector_use(line)
         zw += stray
         if tags:
