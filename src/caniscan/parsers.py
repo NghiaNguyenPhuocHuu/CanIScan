@@ -11,9 +11,10 @@ Supported shapes:
 
 from __future__ import annotations
 
+import codecs
 import json
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from .models import FileKind, McpServer, ScanTarget
 
@@ -101,6 +102,44 @@ def _strip_trailing_commas(text: str) -> str:
     return "".join(out)
 
 
+# UTF-32-LE must come before UTF-16-LE: FF FE 00 00 starts with FF FE.
+_BOMS = (
+    (codecs.BOM_UTF32_LE, "utf-32-le"),
+    (codecs.BOM_UTF32_BE, "utf-32-be"),
+    (codecs.BOM_UTF8, "utf-8-sig"),
+    (codecs.BOM_UTF16_LE, "utf-16-le"),
+    (codecs.BOM_UTF16_BE, "utf-16-be"),
+)
+
+
+def _sniff_utf16(raw: bytes) -> Optional[str]:
+    """UTF-16 without a BOM: mostly-ASCII text puts a NUL in every other byte."""
+    head = raw[:4096]
+    pairs = len(head) // 2
+    if pairs < 2:
+        return None
+    odd = head[1::2].count(0)
+    even = head[0::2].count(0)
+    if odd >= 0.3 * pairs and even <= 0.05 * pairs:
+        return "utf-16-le"
+    if even >= 0.3 * pairs and odd <= 0.05 * pairs:
+        return "utf-16-be"
+    return None
+
+
+def decode_bytes(raw: bytes) -> Tuple[str, str]:
+    """Decode a file the way an editor would: by BOM, then by a UTF-16 sniff, else UTF-8.
+
+    Returns (text without the BOM, encoding name). Undecodable bytes become U+FFFD.
+    """
+    for bom, encoding in _BOMS:
+        if raw.startswith(bom):
+            codec = "utf-8" if encoding == "utf-8-sig" else encoding
+            return raw[len(bom):].decode(codec, "replace"), encoding
+    encoding = _sniff_utf16(raw) or "utf-8"
+    return raw.decode(encoding, "replace"), encoding
+
+
 def load_jsonc(text: str) -> Any:
     text = text.lstrip("﻿")
     try:
@@ -175,10 +214,15 @@ def load_target(path: Path, kind: str, display_path: str = "") -> ScanTarget:
         if path.stat().st_size > MAX_FILE_BYTES:
             target.parse_error = "file too large, skipped"
             return target
-        target.text = path.read_text(encoding="utf-8", errors="replace")
+        raw = path.read_bytes()
     except OSError as exc:
         target.parse_error = f"cannot read: {exc.strerror or exc}"
         return target
+    target.text, target.encoding = decode_bytes(raw)
+    if target.encoding not in ("utf-8", "utf-8-sig") and kind != FileKind.CONFIG:
+        # Parser-differential defence: a "UTF-16" file may really be UTF-8 behind a stray BOM, and
+        # a model that is handed the raw bytes reads that. Scan both readings.
+        target.alt_views.append((raw.decode("utf-8", "replace"), 0))
 
     if kind != FileKind.CONFIG or not target.text.strip():
         return target

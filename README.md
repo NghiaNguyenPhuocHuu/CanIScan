@@ -102,7 +102,7 @@ python examples/make_demo.py /tmp/demo && caniscan /tmp/demo
 | Codex CLI | `.codex/config.toml`, `AGENTS.md` |
 | Zed | `~/.config/zed/settings.json` |
 
-JSON with comments and trailing commas (VS Code style) is supported. `node_modules`, `.git` and virtualenvs are skipped.
+JSON with comments and trailing commas (VS Code style) is supported. Files are decoded by their byte order mark (UTF-8, UTF-16, UTF-32), and UTF-16 without a BOM is detected; a UTF-16 instruction file is also scanned as UTF-8, in case the BOM is a decoy. `node_modules`, `.git` and virtualenvs are skipped.
 
 ## GitHub Action
 

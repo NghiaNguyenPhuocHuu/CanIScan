@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, List, Optional, Sequence
+from typing import Iterable, List, Optional, Sequence, Set, Tuple
 
 from .discovery import discover
 from .models import FileKind, Finding, ScanTarget, Severity
@@ -63,6 +64,32 @@ def _check_file_permissions(target: ScanTarget, has_secret: bool) -> Iterable[Fi
     return []
 
 
+def _run_checks(target: ScanTarget, errors: List[str]) -> List[Finding]:
+    found: List[Finding] = []
+    for check in CHECKS:
+        try:
+            found.extend(check(target))
+        except Exception as exc:  # one buggy rule must not kill the scan
+            errors.append(f"{target.display_path}: rule {check.__module__}.{check.__name__} crashed: {exc!r}")
+    return found
+
+
+def _check_target(target: ScanTarget, errors: List[str]) -> List[Finding]:
+    """All findings for one file: its main text plus every alternative reading of it."""
+    found = _run_checks(target, errors)
+    seen: Set[Tuple[str, Optional[int], str]] = {(f.rule.id, f.line, f.message) for f in found}
+    for text, offset in target.alt_views:
+        view = dataclasses.replace(target, text=text, data=None, servers=[], alt_views=[])
+        for f in _run_checks(view, errors):
+            if f.line is not None:
+                f.line += offset
+            key = (f.rule.id, f.line, f.message)
+            if key not in seen:  # the same finding from two readings is reported once
+                seen.add(key)
+                found.append(f)
+    return found
+
+
 def scan(
     paths: Sequence[Path],
     include_global: bool = False,
@@ -77,12 +104,7 @@ def scan(
         if target.parse_error:
             result.errors.append(f"{target.display_path}: {target.parse_error}")
 
-        found: List[Finding] = []
-        for check in CHECKS:
-            try:
-                found.extend(check(target))
-            except Exception as exc:  # one buggy rule must not kill the scan
-                result.errors.append(f"{target.display_path}: rule {check.__module__}.{check.__name__} crashed: {exc!r}")
+        found = _check_target(target, result.errors)
         has_secret = any(f.rule is HARDCODED_SECRET for f in found)
         found.extend(_check_file_permissions(target, has_secret))
         result.findings.extend(found)

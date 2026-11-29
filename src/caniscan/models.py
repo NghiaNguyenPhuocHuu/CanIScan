@@ -105,6 +105,10 @@ class ScanTarget:
     servers: List[McpServer] = field(default_factory=list)
     parse_error: Optional[str] = None
     display_path: str = ""
+    encoding: str = "utf-8"
+    # Other readings of the same file, scanned as well: (text, line offset). A UTF-16 file is also
+    # read as UTF-8, because the scanner can't know which decoding the agent will use.
+    alt_views: List[Tuple[str, int]] = field(default_factory=list)
 
     def line_of(self, needle: Optional[str], start_line: Optional[int] = None) -> Optional[int]:
         """1-based line of the first occurrence of `needle` (optionally at/after start_line)."""
