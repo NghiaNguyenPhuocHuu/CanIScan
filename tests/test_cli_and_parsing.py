@@ -146,6 +146,40 @@ def test_cli_exit_codes_and_ignore(project, capsys):
     assert main(["/does/not/exist"]) == 2
 
 
+def test_min_severity_does_not_change_the_exit_code(project, capsys):
+    # Regression for #28: --min-severity is a display filter, so a hidden finding must still fail the gate.
+    project({".claude/settings.json": {"permissions": {"allow": ["Bash"]}}})  # one HIGH CS008
+    args = [str(project.root), "--no-color", "--min-severity", "critical"]
+    assert main(args + ["--fail-on", "high"]) == 1
+    out = capsys.readouterr().out
+    assert "1 finding(s) hidden by --min-severity" in out and "No issues found." not in out
+    assert main(args + ["--fail-on", "critical"]) == 0
+    assert main(args + ["--fail-on", "never"]) == 0
+
+    capsys.readouterr()
+    assert main(args + ["-f", "json"]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["findings"] == [] and payload["summary"]["hidden"] == 1 and payload["summary"]["high"] == 0
+
+
+def test_hidden_count_is_shown_next_to_visible_findings(project, capsys):
+    # Regression for #28: a partly filtered report says so too.
+    project({".claude/settings.json": {"permissions": {"allow": ["Bash"]}},
+             **mcp({"s": {"command": "npx", "args": ["-y", "server-x"]}})})  # HIGH CS008 + MEDIUM CS002
+    assert main([str(project.root), "--no-color", "--min-severity", "high"]) == 1
+    out = capsys.readouterr().out
+    assert "1 finding(s): 1 high" in out and "1 finding(s) hidden by --min-severity" in out
+
+
+def test_ignored_rule_is_not_counted_as_hidden(project, capsys):
+    # Guard for #28: --ignore still takes a finding out of the gate, unlike --min-severity.
+    project({".claude/settings.json": {"permissions": {"allow": ["Bash"]}}})
+    args = [str(project.root), "--no-color", "--ignore", "CS008", "--min-severity", "critical"]
+    assert main(args) == 0
+    out = capsys.readouterr().out
+    assert "No issues found." in out and "hidden" not in out
+
+
 def test_cli_sarif_output(project, tmp_path, capsys):
     project(mcp({"s": {"command": "npx", "args": ["-y", "server-x"]}}))
     out = tmp_path / "out.sarif"
