@@ -32,7 +32,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--output", type=Path, help="write the report to a file instead of stdout")
     p.add_argument("--fail-on", choices=SEVERITIES + ["never"], default="high",
                    help="exit with code 1 if any finding is at or above this severity (default: high)")
-    p.add_argument("--min-severity", choices=SEVERITIES, default="low", help="hide findings below this severity")
+    p.add_argument("--min-severity", choices=SEVERITIES, default="low",
+                   help="hide findings below this severity (display only: --fail-on still counts them)")
     p.add_argument("--ignore", action="append", default=[], metavar="RULE_ID",
                    help="skip a rule, e.g. --ignore CS002 (repeatable)")
     p.add_argument("--list-rules", action="store_true", help="print all rules and exit")
@@ -75,7 +76,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.fail_on != "never":
         threshold = Severity.parse(args.fail_on)
-        if any(f.severity >= threshold for f in result.findings):
+        if any(f.severity >= threshold for f in result.findings + result.hidden):
             return 1
     return 0
 

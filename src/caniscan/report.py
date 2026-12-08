@@ -69,8 +69,10 @@ def render_text(result: ScanResult, color: bool = False) -> str:
     if result.findings:
         summary = ", ".join(c(COLORS[Severity[k.upper()]], f"{v} {k}") for k, v in counts.items() if v)
         lines.append(f"{c(BOLD, f'{len(result.findings)} finding(s):')} {summary}")
-    elif result.targets:
+    elif result.targets and not result.hidden:
         lines.append(c(GREEN, "No issues found."))
+    if result.hidden:
+        lines.append(f"{len(result.hidden)} finding(s) hidden by --min-severity")
     return "\n".join(lines) + "\n"
 
 
@@ -78,7 +80,8 @@ def render_json(result: ScanResult) -> str:
     payload = {
         "tool": "caniscan",
         "version": __version__,
-        "summary": {"files": len(result.targets), "servers": result.server_count, **result.counts()},
+        "summary": {"files": len(result.targets), "servers": result.server_count, **result.counts(),
+                    "hidden": len(result.hidden)},
         "files": [{"path": printable(t.display_path), "kind": t.kind, "servers": [printable(s.name) for s in t.servers]}
                   for t in result.targets],
         "findings": [dict(f.to_dict(), path=printable(f.path)) for f in result.findings],

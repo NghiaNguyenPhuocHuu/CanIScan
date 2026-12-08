@@ -65,6 +65,7 @@ caniscan --global              # path(s) plus user-level configs
 caniscan -f json               # machine-readable
 caniscan -f sarif -o out.sarif # GitHub code scanning
 caniscan --fail-on critical    # exit 1 only for critical findings (default: high)
+caniscan --min-severity high   # hide lower findings (they still count for --fail-on)
 caniscan --ignore CS002        # skip a rule
 caniscan --list-rules
 ```
@@ -154,7 +155,7 @@ For an annotated tag, use the line ending in `^{}` (the commit the tag points to
 
 ## Exit codes
 
-`0` no findings at or above `--fail-on` · `1` findings found · `2` usage error
+`0` no findings at or above `--fail-on` · `1` findings found (including any hidden by `--min-severity`) · `2` usage error
 
 ## Roadmap
 

@@ -22,6 +22,7 @@ class ScanResult:
     targets: List[ScanTarget] = field(default_factory=list)
     findings: List[Finding] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
+    hidden: List[Finding] = field(default_factory=list)  # below min_severity: not shown, but still gated
 
     @property
     def server_count(self) -> int:
@@ -110,8 +111,8 @@ def scan(
         found.extend(_check_file_permissions(target, has_secret))
         result.findings.extend(found)
 
-    result.findings = [
-        f for f in result.findings if f.rule.id not in ignored and f.severity >= min_severity
-    ]
+    kept = [f for f in result.findings if f.rule.id not in ignored]
+    result.findings = [f for f in kept if f.severity >= min_severity]
+    result.hidden = [f for f in kept if f.severity < min_severity]
     result.findings.sort(key=lambda f: (f.path, -f.severity, f.line or 0, f.rule.id))
     return result
