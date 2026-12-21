@@ -12,13 +12,13 @@ PINNED = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
 PIN = re.compile(r"^\s*-?\s*uses:\s*([\w.-]+/[\w./-]+)@(\S+)\s*#\s*(\S+)", re.M)
 
 
-@pytest.mark.parametrize("rel", [".github/workflows/ci.yml", "action.yml"])
+@pytest.mark.parametrize("rel", [".github/workflows/ci.yml", ".github/workflows/release.yml", "action.yml"])
 def test_actions_are_pinned_to_commit_shas(rel):
     refs = USES.findall((ROOT / rel).read_text(encoding="utf-8"))
     assert refs and [r for r in refs if not r.startswith("./") and not PINNED.match(r)] == []
 
 
-@pytest.mark.parametrize("rel", [".github/workflows/ci.yml", "README.md"])
+@pytest.mark.parametrize("rel", [".github/workflows/ci.yml", ".github/workflows/release.yml", "README.md"])
 def test_checkout_does_not_persist_credentials(rel):
     text = (ROOT / rel).read_text(encoding="utf-8")
     n = len(re.findall(r"uses:\s*actions/checkout@", text))

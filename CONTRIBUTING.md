@@ -58,4 +58,4 @@ Release tags (`v*`) are **immutable**. The `protect-release-tags` ruleset blocks
    git push origin vX.Y.Z
    ```
 3. Check that the rule is enforced: `git push origin :refs/tags/vX.Y.Z` must be **rejected** with `GH013`. If it isn't, push the tag again immediately and fix the ruleset.
-4. Publish release notes that list the commit SHA to pin.
+4. Publish a GitHub release for the tag, with notes that list the commit SHA to pin. Publishing it runs `.github/workflows/release.yml`, which checks the tag, builds the package and uploads it to PyPI through [Trusted Publishing](https://docs.pypi.org/trusted-publishers/), so there is no PyPI token to store or leak. A version on PyPI can never be uploaded again: if something is wrong, release the next version.
