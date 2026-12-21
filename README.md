@@ -111,7 +111,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: NghiaNguyenPhuocHuu/CanIScan@<full-commit-sha> # v0.1.0
+      - uses: NghiaNguyenPhuocHuu/CanIScan@<full-commit-sha> # v0.2.0
         with:
           fail-on: high
       - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
@@ -132,7 +132,7 @@ CanIScan's release tags (`v*`) are immutable: they can't be moved or deleted, an
 floating `v0` tag. To find the commit of a release:
 
 ```console
-git ls-remote https://github.com/NghiaNguyenPhuocHuu/CanIScan 'refs/tags/v0.1.0*'
+git ls-remote https://github.com/NghiaNguyenPhuocHuu/CanIScan 'refs/tags/v0.2.0*'
 ```
 
 For an annotated tag, use the line ending in `^{}` (the commit the tag points to, not the tag object).
