@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
-from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
 from .models import FileKind
+from .parsers import load_target
 
 CONFIG_NAMES = {
     "mcp.json",  # .cursor/, .vscode/, .roo/, ...
@@ -16,6 +18,7 @@ CONFIG_NAMES = {
     "mcp_config.json",  # Windsurf
     "cline_mcp_settings.json",
     "mcp_settings.json",  # Roo Code
+    "gemini-extension.json",
 }
 # (parent dir, file name) pairs that are agent settings files
 SETTINGS_FILES = {
@@ -24,6 +27,8 @@ SETTINGS_FILES = {
     (".gemini", "settings.json"),
     (".codex", "config.toml"),
     (".vscode", "settings.json"),  # workspace settings can hold "mcp": {"servers": ...}
+    (".vscode", "tasks.json"),  # tasks can run when the folder is opened
+    (".zed", "settings.json"),
     ("hooks", "hooks.json"),  # Claude Code plugin hooks
     (".cursor", "hooks.json"),
 }
@@ -31,6 +36,7 @@ HOOK_DIRS = ((".claude", "hooks"), (".cursor", "hooks"))
 SCRIPT_SUFFIXES = (".sh", ".bash", ".zsh", ".ps1")
 INSTRUCTION_NAMES = {
     "agents.md",
+    "agents.override.md",  # Codex reads it instead of AGENTS.md
     "claude.md",
     "claude.local.md",
     "gemini.md",
@@ -48,8 +54,13 @@ BINARY_SUFFIXES = {
 }
 # Agent folders whose Markdown files are all read by the agent: (.claude, skills) must be
 # consecutive ancestors, so ~/code/skills/repo/commands/x.md is not picked up.
-MARKDOWN_DIRS = ((".claude", "skills"), (".claude", "commands"), (".claude", "agents"), (".kiro", "steering"))
-GLOBAL_DIRS = ("skills", "commands", "agents", "hooks")  # under ~/.claude; never walk ~/.claude itself
+MARKDOWN_DIRS = (
+    (".claude", "skills"), (".claude", "commands"), (".claude", "agents"), (".claude", "rules"),
+    (".claude", "output-styles"), (".github", "agents"), (".kiro", "steering"),
+)
+IMPORTERS = ("claude.md", "claude.local.md")  # files whose @path mentions Claude Code loads
+_IMPORT = re.compile(r"(?<!\w)@((?:\\ |\S)+)")
+GLOBAL_DIRS = ("skills", "commands", "agents", "rules", "output-styles", "hooks")  # under ~/.claude; never walk ~/.claude itself
 GLOBAL_ENTRY_FILE_LIMIT = 2000  # per skill/command entry, so one huge folder can't starve the rest
 GLOBAL_TOTAL_FILE_LIMIT = 20000
 SKIP_DIRS = {
@@ -194,17 +205,57 @@ def global_candidates(home: Optional[Path] = None) -> List[Found]:
         (home / ".gemini" / "GEMINI.md", ins),
         (home / ".codex" / "config.toml", cfg),
         (home / ".codex" / "AGENTS.md", ins),
+        (home / ".codex" / "AGENTS.override.md", ins),
         (vscode_user / "mcp.json", cfg),
         (vscode_user / "settings.json", cfg),
+        (vscode_user / "tasks.json", cfg),
         (vscode_user / "globalStorage" / "saoudrizwan.claude-dev" / "settings" / "cline_mcp_settings.json", cfg),
         (vscode_user / "globalStorage" / "rooveterinaryinc.roo-cline" / "settings" / "mcp_settings.json", cfg),
         (home / ".config" / "zed" / "settings.json", cfg),
     ]
 
 
+def _imports(path: Path, root: Path, visited: Set[Path], warnings: Optional[List[str]]) -> Iterator[Path]:
+    """Files that `path` pulls in with @path, and the files those pull in, as long as they are inside `root`.
+
+    Looser than Claude Code on purpose: mentions in code and imports past its depth limit are followed
+    too, so no trick with fences or nesting can hide a file. `visited` is what ends the search.
+    """
+    root = Path(os.path.abspath(root))
+    todo = [Path(os.path.abspath(path))]
+    while todo:
+        current = todo.pop()
+        if current in visited:
+            continue
+        visited.add(current)
+        for mention in _IMPORT.findall(load_target(current, FileKind.INSTRUCTIONS).text):
+            mention = mention.replace("\\ ", " ")
+            for name in dict.fromkeys((mention, mention.split("#")[0], mention.rstrip(".,;:!?)]}\"'`*_>"))):
+                try:
+                    found = Path(os.path.abspath(current.parent / Path(name).expanduser()))
+                    # Checked before touching the disk: a scanned repo must not make the scanner open
+                    # ~/.ssh or a network share (\\\\host\\x sends Windows credentials).
+                    if root not in found.parents:
+                        # No warning for "@/x": in JS projects that is usually an import alias.
+                        if found != root and not name.startswith("/") and warnings is not None:
+                            warnings.append(f"{current}: imports @{name}, outside the scanned folder; not scanned")
+                        break
+                    if found.is_file() and root.resolve() in found.resolve().parents:
+                        yield found
+                        todo.append(found)
+                        break
+                except (OSError, RuntimeError, ValueError):  # not a usable path
+                    continue
+
+
 def discover(paths: Iterable[Path], include_global: bool, warnings: Optional[List[str]] = None) -> List[Found]:
     found: List[Found] = []
     seen = set()
+
+    def add_imports(p: Path, root: Path, visited: Set[Path]) -> None:
+        if p.name.lower() in IMPORTERS:
+            for q in _imports(p, root, visited, warnings):
+                add(q, classify(q) or FileKind.INSTRUCTIONS)
 
     def add(p: Path, kind: str) -> None:
         try:
@@ -218,13 +269,17 @@ def discover(paths: Iterable[Path], include_global: bool, warnings: Optional[Lis
     for root in paths:
         if root.is_file():
             add(root, classify_explicit(root))
+            add_imports(root, root.parent, set())
         elif root.is_dir():
+            visited: Set[Path] = set()
             for p, kind in walk(root):
                 add(p, kind)
+                add_imports(p, root, visited)
     if include_global:
         for p, kind in global_candidates():
             if p.is_file():
                 add(p, kind)
+                add_imports(p, p.parent, set())
         for name in GLOBAL_DIRS:
             d = Path.home() / ".claude" / name
             if d.is_dir():
