@@ -286,6 +286,40 @@ def extract_hooks(data: Any) -> List[Tuple[str, str, Tuple[str, ...]]]:
     return out
 
 
+def _words(value: Any) -> List[str]:
+    """Words of a VS Code task command or argument: a string, {"value": ..., "quoting": ...}, or a list of them."""
+    if isinstance(value, dict):
+        value = value.get("value")
+    if isinstance(value, list):
+        return [w for v in value for w in _words(v)]
+    return [value] if isinstance(value, str) else []
+
+
+def extract_tasks(data: Any) -> List[Tuple[str, str, Tuple[str, ...]]]:
+    """Like extract_hooks, for .vscode/tasks.json.
+
+    A command can come from the task, from the file's top level, or from a windows/osx/linux block in
+    either. All of them are returned: the scanning machine may not be the one that opens the folder.
+    """
+    out: List[Tuple[str, str, Tuple[str, ...]]] = []
+    systems = ("windows", "osx", "linux")
+    if not isinstance(data, dict):
+        return out
+    for scope in [data] + [{**data, **data[s]} for s in systems if isinstance(data.get(s), dict)]:
+        tasks = scope.get("tasks")
+        for task in (tasks if isinstance(tasks, list) and tasks else [{}]):
+            if not isinstance(task, dict):
+                continue
+            merged = {**scope, **task}
+            for variant in [merged] + [{**merged, **merged[s]} for s in systems if isinstance(merged.get(s), dict)]:
+                command = " ".join(_words(variant.get("command")) + _words(variant.get("args")))
+                label = str(task.get("label") or task.get("taskName") or "unnamed")
+                hook = (f"Task '{label}'", command, ("tasks", label))
+                if command and hook not in out:
+                    out.append(hook)
+    return out
+
+
 def load_target(path: Path, kind: str, display_path: str = "") -> ScanTarget:
     target = ScanTarget(path=path, kind=kind, display_path=display_path or str(path))
     try:
@@ -323,8 +357,9 @@ def load_target(path: Path, kind: str, display_path: str = "") -> ScanTarget:
         target.parse_failure = ParseFailure.UNPARSEABLE
         target.parse_error_line = _error_line(exc, target.text)
         return target
-    target.hooks = [HookCommand(where, cmd, target.line_of(cmd, target.locate(key_path)))
-                    for where, cmd, key_path in extract_hooks(target.data)]
+    extract = extract_tasks if path.name == "tasks.json" else extract_hooks
+    target.hooks = [HookCommand(where, cmd, target.line_of(cmd, target.locate(key_path)) or target.locate(key_path))
+                    for where, cmd, key_path in extract(target.data)]
     target.servers = extract_servers(target.data)
     for server in target.servers:
         server.line = (
