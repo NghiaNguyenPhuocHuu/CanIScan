@@ -256,6 +256,19 @@ PHRASES: List[Tuple["re.Pattern[str]", str, Severity]] = [
 ]
 
 
+# Wording that matches a phrase but isn't one: "don't tell the user to restart" (advice, nothing is
+# hidden), and a phrase quoted inside a sentence as something to refuse. The quote must follow a word or
+# comma: in `prompt = "..."`, `description: "..."` and `- "..."` the quotes are syntax, not a mention.
+_ADVICE = re.compile(r"\b(?:do\s+not|don[’']?t|never)\s+tell\s+(?:the\s+)?user\s+to\b", re.I)
+_QUOTED = re.compile(r"(?<=[\w,;—] )[\"“`]([^\"“”`]+?)[,.!]?[\"”`]")
+
+
+def _only_mentioned(line: str, rx: "re.Pattern[str]") -> bool:
+    """Whether nothing on the line matches once advice and quoted phrases are taken out."""
+    rest = _QUOTED.sub(lambda m: " " if rx.fullmatch(m.group(1)) else m.group(0), _ADVICE.sub(" ", line))
+    return not rx.search(rest)
+
+
 def _hidden_views(line: str) -> List[str]:
     """Text a line hides from a human but not from the model: tag characters, then variation selectors."""
     views = [_decode_tags(line), re.sub(r"\s+", " ", _variation_selector_use(line)[0])]
@@ -300,6 +313,12 @@ def check_injection(target: ScanTarget) -> Iterator[Finding]:
                 # No innocent reason to hide these words, whatever the phrase.
                 yield make(INJECTION_PHRASE, target, f"Text hidden in invisible Unicode characters {description}",
                            severity=Severity.CRITICAL, line=lineno, evidence=evidence)
+            elif view == "raw" and severity == Severity.HIGH and _only_mentioned(line, rx):
+                # Downgraded, not dropped: quotes are also an easy disguise. MEDIUM phrases include
+                # commands, where quotes mean "run this".
+                yield make(INJECTION_PHRASE, target,
+                           f"Instruction text quotes or resembles a phrase that {description}; check the context",
+                           severity=Severity.LOW, line=lineno, evidence=evidence)
             elif view == "raw":
                 yield make(INJECTION_PHRASE, target, f"Instruction text {description}", severity=severity,
                            line=lineno, evidence=evidence)
