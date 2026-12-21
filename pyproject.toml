@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "caniscan"
-version = "0.1.0"
+version = "0.2.0"
 description = "Security scanner for AI agent and MCP configurations (Claude, Cursor, VS Code, Windsurf, Gemini, Codex)."
 readme = "README.md"
 license = "MIT"
