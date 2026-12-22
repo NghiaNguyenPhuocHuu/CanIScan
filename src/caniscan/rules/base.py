@@ -80,6 +80,8 @@ def is_reference_or_placeholder(value: str) -> bool:
     low = v.lower()
     if any(h in low for h in _PLACEHOLDER_HINTS):
         return True
+    if re.search("[*\u2022]{4}", v):  # masked: ghp_****, sk-••••
+        return True
     return len(set(v)) <= 2
 
 
