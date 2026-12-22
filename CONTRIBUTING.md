@@ -46,6 +46,20 @@ pip install -e ".[dev]"
 pytest
 ```
 
+## Testing on real repositories
+
+Unit tests use configs we wrote. `tools/realworld.py` runs your working copy of CanIScan on the real repositories listed in `tools/corpus.txt`, each pinned to a commit, and shows what a change did to their results:
+
+```bash
+python tools/realworld.py fetch     # download the corpus config files (again after editing corpus.txt)
+python tools/realworld.py scan      # scan them and save the run; do it before and after your change
+python tools/realworld.py compare   # findings and errors that appeared or disappeared (default: the last two runs)
+```
+
+A corpus line is `owner/repo@<full sha>`, then optional extra paths to scan (samples in places discovery doesn't look), then an optional `# comment`. `python tools/realworld.py add "QUERY"` runs one GitHub code search through `gh` and prints candidate lines to review; it never edits the corpus. The cache is `~/.cache/caniscan-realworld` (or `$XDG_CACHE_HOME`, or `--cache DIR`), with saved runs in `runs/`. Use the venv's Python: on Python < 3.11 without `tomli`, TOML files only produce errors.
+
+**Safety:** some entries are malware samples. Never open the cache folder in an editor (VS Code would offer to run their tasks) or point an agent at it, and never run anything in it. Only files that look like agent configs or Markdown are downloaded, and symlinks are checked out as plain files.
+
 ## Releasing
 
 Release tags (`v*`) are **immutable**. The `protect-release-tags` ruleset blocks moving and deleting them, with no bypass, so users can trust that a tag always means the same code. A wrong tag is never fixed in place: release the next version instead. There is no floating major tag (`v0`); users pin a commit SHA.
