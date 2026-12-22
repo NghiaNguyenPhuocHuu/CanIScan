@@ -17,6 +17,7 @@ CHECKS: List[Check] = [
     supply_chain.check_containers,
     approvals.check_auto_approve,
     approvals.check_permissions,
+    approvals.check_auto_run_task,
     content.check_hidden_unicode,
     content.check_injection,
     content.check_credential_read,
