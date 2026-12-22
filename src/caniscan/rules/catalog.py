@@ -61,9 +61,10 @@ FILE_PERMISSIONS = Rule(
 )
 CONFIG_UNPARSEABLE = Rule(
     "CS012", "config-unparseable", S.HIGH,
-    "A config could not be parsed (or a file was too large to read), so its servers and settings were not checked.",
+    "A config could not be parsed (or a file was too large, not a regular file, or a symlink out of the "
+    "scanned folder), so its servers and settings were not checked.",
     "Fix the syntax or encoding and rescan. If the client can't load it either, delete it. "
-    "Find out why a file is that large.",
+    "Find out why a file is that large, and replace a FIFO, device or outside symlink with a real file.",
 )
 CREDENTIAL_READ = Rule(
     "CS013", "credential-file-read", S.HIGH,

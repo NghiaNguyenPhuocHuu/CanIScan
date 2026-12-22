@@ -248,6 +248,14 @@ def _imports(path: Path, root: Path, visited: Set[Path], warnings: Optional[List
                     continue
 
 
+def leaves_folder(path: Path, root: Path) -> bool:
+    """A file under `root` that is a symlink out of it."""
+    try:
+        return root.resolve() not in path.resolve().parents
+    except (OSError, RuntimeError):  # a symlink loop: reading it fails as unreadable
+        return False
+
+
 def discover(paths: Iterable[Path], include_global: bool, warnings: Optional[List[str]] = None) -> List[Found]:
     found: List[Found] = []
     seen = set()
@@ -260,7 +268,7 @@ def discover(paths: Iterable[Path], include_global: bool, warnings: Optional[Lis
     def add(p: Path, kind: str) -> None:
         try:
             key = p.resolve()
-        except OSError:
+        except (OSError, RuntimeError):  # RuntimeError: a symlink loop before Python 3.13
             key = p
         if key not in seen:
             seen.add(key)
@@ -274,7 +282,8 @@ def discover(paths: Iterable[Path], include_global: bool, warnings: Optional[Lis
             visited: Set[Path] = set()
             for p, kind in walk(root):
                 add(p, kind)
-                add_imports(p, root, visited)
+                if not leaves_folder(p, root):  # the scanner reports it unread, so don't read its imports
+                    add_imports(p, root, visited)
     if include_global:
         for p, kind in global_candidates():
             if p.is_file():

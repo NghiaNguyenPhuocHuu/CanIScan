@@ -113,6 +113,8 @@ class ParseFailure:
     TOO_LARGE = "too-large"  # over MAX_FILE_BYTES, never read
     UNREADABLE = "unreadable"  # permissions, a vanished file, ...
     NO_TOML = "no-toml"  # TOML config on Python < 3.11 without tomli
+    NOT_REGULAR = "not-regular"  # a FIFO, device or socket, never opened
+    OUTSIDE = "outside"  # a symlink out of the scanned folder, never read
 
 
 @dataclass

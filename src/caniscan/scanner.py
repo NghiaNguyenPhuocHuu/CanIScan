@@ -9,8 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence, Set, Tuple
 
-from .discovery import discover
-from .models import FileKind, Finding, ScanTarget, Severity
+from .discovery import discover, leaves_folder
+from .models import FileKind, Finding, ParseFailure, ScanTarget, Severity
 from .parsers import load_target
 from .rules import CHECKS
 from .rules.base import make
@@ -37,13 +37,15 @@ class ScanResult:
 
 def display_path(path: Path, cwd: Optional[Path] = None) -> str:
     cwd = cwd or Path.cwd()
+    # The file itself is not resolved: a symlink's target can be a loop or a file on the runner.
+    real = path.parent.resolve() / path.name
     try:
-        return path.resolve().relative_to(cwd.resolve()).as_posix()
+        return real.relative_to(cwd.resolve()).as_posix()
     except ValueError:
         pass
     home = Path.home()
     try:
-        return "~/" + path.resolve().relative_to(home.resolve()).as_posix()
+        return "~/" + real.relative_to(home.resolve()).as_posix()
     except ValueError:
         return str(path)
 
@@ -100,15 +102,21 @@ def scan(
 ) -> ScanResult:
     ignored = {i.upper() for i in ignore}
     result = ScanResult()
+    roots = [r for r in paths if r.is_dir()]
     for path, kind in discover(paths, include_global, result.errors):
-        target = load_target(path, kind, display_path(path))
+        if any(root in path.parents and leaves_folder(path, root) for root in roots):
+            target = ScanTarget(path, kind, display_path=display_path(path), parse_failure=ParseFailure.OUTSIDE,
+                                parse_error="symlink to a file outside the scanned folder, not read")
+        else:
+            target = load_target(path, kind, display_path(path))
         result.targets.append(target)
         if target.parse_error:
             result.errors.append(f"{target.display_path}: {target.parse_error}")
 
         found = _check_target(target, result.errors)
         has_secret = any(f.rule is HARDCODED_SECRET for f in found)
-        found.extend(_check_file_permissions(target, has_secret))
+        if target.parse_failure != ParseFailure.OUTSIDE:
+            found.extend(_check_file_permissions(target, has_secret))
         result.findings.extend(found)
 
     kept = [f for f in result.findings if f.rule.id not in ignored]

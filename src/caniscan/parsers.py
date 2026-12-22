@@ -14,6 +14,7 @@ from __future__ import annotations
 import codecs
 import json
 import re
+import stat
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -323,12 +324,20 @@ def extract_tasks(data: Any) -> List[Tuple[str, str, Tuple[str, ...]]]:
 def load_target(path: Path, kind: str, display_path: str = "") -> ScanTarget:
     target = ScanTarget(path=path, kind=kind, display_path=display_path or str(path))
     try:
-        size = path.stat().st_size
+        st = path.stat()  # before any open: opening a FIFO blocks
+        if not stat.S_ISREG(st.st_mode):
+            target.parse_error = "not a regular file (FIFO, device or socket), not read"
+            target.parse_failure = ParseFailure.NOT_REGULAR
+            return target
+        size = st.st_size
+        if size <= MAX_FILE_BYTES:
+            with path.open("rb") as fh:  # the reported size can be wrong (0 for /proc files)
+                raw = fh.read(MAX_FILE_BYTES + 1)
+            size = max(size, len(raw))
         if size > MAX_FILE_BYTES:
             target.parse_error = f"file too large ({size} bytes, limit {MAX_FILE_BYTES}), skipped"
             target.parse_failure = ParseFailure.TOO_LARGE
             return target
-        raw = path.read_bytes()
     except OSError as exc:
         target.parse_error = f"cannot read: {exc.strerror or exc}"
         target.parse_failure = ParseFailure.UNREADABLE
