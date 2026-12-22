@@ -65,7 +65,7 @@ python examples/make_demo.py /tmp/demo && caniscan /tmp/demo
 |----|----------|------|-----------------|
 | <a id="cs001"></a>CS001 | 🔴 critical | hardcoded-secret | GitHub/OpenAI/Anthropic/AWS/Slack/Stripe/Google keys, JWTs, private keys, passwords in connection URLs, literal values under `*_TOKEN`/`*_KEY` names, `--api-key` flags. Secrets are always redacted in output. |
 | <a id="cs002"></a>CS002 | 🟡 medium | unpinned-package | `npx`/`pnpm dlx`/`bunx`/`uvx`/`pipx run` without an exact version; Docker images without a tag or on `:latest` |
-| <a id="cs003"></a>CS003 | 🟠 high | remote-code-execution | `curl … \| sh`, `irm … \| iex`, `bash <(curl …)` used as a server command, in a hook (Claude Code, Cursor, plugin `hooks.json`), in a command setting (`apiKeyHelper`, `statusLine`, …), in a VS Code task or in a hook script (continued lines joined) |
+| <a id="cs003"></a>CS003 | 🟠 high | remote-code-execution | `curl … \| sh` (or `\| cmd`, `\| powershell`), `irm … \| iex`, `bash <(curl …)` used as a server command, in a hook (Claude Code, Cursor, plugin `hooks.json`), in a command setting (`apiKeyHelper`, `statusLine`, …), in a VS Code task or in a hook script (continued lines joined) |
 | <a id="cs004"></a>CS004 | 🟠 high | broad-filesystem-access | Server given `/`, `~`, `C:\`, all home dirs, or `~/.ssh`, `~/.aws`, `~/.kube`, … |
 | <a id="cs005"></a>CS005 | 🟡 medium | insecure-transport | Remote MCP over `http://`/`ws://` (escalated when credentials are sent) |
 | <a id="cs006"></a>CS006 | 🟠 high | dangerous-container | `--privileged`, Docker socket mounts, host-root mounts, host namespaces, dangerous capabilities |

