@@ -126,6 +126,13 @@ def test_import_through_a_symlink_out_of_the_project_is_not_read(project):
     assert len(project({"CLAUDE.md": "@link.md\n"}).targets) == 1
 
 
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+def test_instructions_linked_out_of_the_project_are_not_read_for_imports(project):
+    (project.home / "CLAUDE.md").write_text("@docs/setup.md\n")
+    (project.root / "CLAUDE.md").symlink_to(project.home / "CLAUDE.md")
+    assert ids(project({"docs/setup.md": INJ})) == ["CS012"]
+
+
 def test_scanning_claude_md_directly_follows_its_imports(project):
     project({"CLAUDE.md": "@docs/setup.md\n", "docs/setup.md": INJ})
     assert ids(scan([project.root / "CLAUDE.md"])) == ["CS010"]
