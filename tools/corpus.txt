@@ -1,0 +1,18 @@
+# Real repositories that tools/realworld.py fetches and scans. One per line:
+#   owner/repo@<full commit sha>  [extra/path/to/scan ...]  # why it is here
+# Extra paths are files discovery would not pick up (samples in unusual places); they are
+# downloaded and passed to caniscan explicitly. Pin a full commit so results only change
+# when CanIScan does.
+#
+# SAFETY: some entries are malware samples. Never open the cache folder in an editor or
+# run anything in it. `python tools/realworld.py add QUERY` prints candidates to review.
+
+HazyResearch/minions@a87d0ee9063485ae2c065679c0471fd559aa5f4c
+sangrokjung/claude-forge@34d881dc9bdc669aadc3a1e8147a4bd5467ecbe3
+moonwell-fi/moonwell-contracts-v2@a1678882e027ce3e78ce0dcfa9f905a6856a512b
+CaptainCrouton89/.claude@24375dea78fd0381b5ecd2f3c3b38384e8419ef0
+poshan0126/dotclaude@94b84b9b0c67f9bc93fbf23613e6fdd88f324d6d
+YoshiiRyo1/document-templates-for-aws@97c05636a6ef13a9739a27d6db77bfad7196a864
+wasabeef/claude-code-cookbook@d4a413b713119573fce72b49d111a1dd2bbc0b91  # masked ghp_**** placeholder (CS001, #38)
+R0Wi-DEV/workflow_ocr@c082f0fe6b90abd533fcabeec9403faef98590a1
+NovaGrids/VaultDAO@bad72362563603bf116e57317392f043ee8cbf50  security/fixtures/polinrider/tasks.json  # PolinRider folderOpen task sample (CS014, #40)
