@@ -73,9 +73,15 @@ CREDENTIAL_READ = Rule(
     "credential, give it a scoped token through the client's secret settings.",
 )
 
+AUTO_RUN_TASK = Rule(
+    "CS014", "auto-run-task", S.MEDIUM,
+    "A VS Code task runs by itself when the folder is opened, so opening the project runs its code.",
+    "Remove runOn: folderOpen, or keep the task manual; review every task in a project before trusting it.",
+)
+
 ALL_RULES = [
     HARDCODED_SECRET, UNPINNED_PACKAGE, REMOTE_CODE, BROAD_FS, INSECURE_TRANSPORT,
     DANGEROUS_CONTAINER, AUTO_APPROVE, PERMISSIONS_BYPASS, HIDDEN_UNICODE,
-    INJECTION_PHRASE, FILE_PERMISSIONS, CONFIG_UNPARSEABLE, CREDENTIAL_READ,
+    INJECTION_PHRASE, FILE_PERMISSIONS, CONFIG_UNPARSEABLE, CREDENTIAL_READ, AUTO_RUN_TASK,
 ]
 RULES_BY_ID = {r.id: r for r in ALL_RULES}
