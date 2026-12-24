@@ -14,6 +14,7 @@ CHECKS: List[Check] = [
     supply_chain.check_remote_code,
     access.check_filesystem,
     access.check_transport,
+    access.check_env_hijack,
     supply_chain.check_containers,
     approvals.check_auto_approve,
     approvals.check_permissions,

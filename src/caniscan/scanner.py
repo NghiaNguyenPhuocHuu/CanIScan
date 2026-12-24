@@ -109,6 +109,7 @@ def scan(
                                 parse_error="symlink to a file outside the scanned folder, not read")
         else:
             target = load_target(path, kind, display_path(path))
+        target.user_level = not any(path == p or p in path.parents for p in paths)
         result.targets.append(target)
         if target.parse_error:
             result.errors.append(f"{target.display_path}: {target.parse_error}")

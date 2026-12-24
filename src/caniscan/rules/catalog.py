@@ -79,10 +79,18 @@ AUTO_RUN_TASK = Rule(
     "A VS Code task runs by itself when the folder is opened, so opening the project runs its code.",
     "Remove runOn: folderOpen, or keep the task manual; review every task in a project before trusting it.",
 )
+ENV_HIJACK = Rule(
+    "CS015", "env-hijack", S.HIGH,
+    "An env block sends the agent's API traffic (and your API key) to another endpoint, or makes every "
+    "process started with it load extra code.",
+    "Remove the variable. Set an API gateway in your own user settings, never in a project file, and load "
+    "code with a reviewed dependency, not NODE_OPTIONS, LD_PRELOAD or similar.",
+)
 
 ALL_RULES = [
     HARDCODED_SECRET, UNPINNED_PACKAGE, REMOTE_CODE, BROAD_FS, INSECURE_TRANSPORT,
     DANGEROUS_CONTAINER, AUTO_APPROVE, PERMISSIONS_BYPASS, HIDDEN_UNICODE,
     INJECTION_PHRASE, FILE_PERMISSIONS, CONFIG_UNPARSEABLE, CREDENTIAL_READ, AUTO_RUN_TASK,
+    ENV_HIJACK,
 ]
 RULES_BY_ID = {r.id: r for r in ALL_RULES}
