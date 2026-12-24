@@ -126,6 +126,9 @@ def _transport_issue(url: str) -> Optional[Severity]:
     return INSECURE_TRANSPORT.severity
 
 
+_USERINFO = re.compile(r"(://)[^/@\s]*@")  # user:password@ in a URL: CS001 reports it, redacted
+
+
 def check_transport(target: ScanTarget) -> Iterator[Finding]:
     if target.kind != FileKind.CONFIG:
         return
@@ -139,7 +142,8 @@ def check_transport(target: ScanTarget) -> Iterator[Finding]:
             sev = _transport_issue(url)
             if sev is None:
                 continue
-            msg = f"Server '{s.name}' connects to {url} without TLS"
+            shown = _USERINFO.sub(r"\1", url)
+            msg = f"Server '{s.name}' connects to {shown} without TLS"
             if has_auth and sev >= Severity.MEDIUM:
                 sev = Severity.HIGH
                 msg += " and sends credentials over it"
@@ -160,7 +164,6 @@ CODE_LOADERS = {
     "RUBYOPT": re.compile(r"(?<!\S)-r"),
     "PERL5OPT": re.compile(r"(?<!\S)-[Mm]"),
 }
-_USERINFO = re.compile(r"(://)[^/@\s]*@")
 _ONLY_REFERENCE = re.compile(r"\s*(?:\$\{[^}]+\}|\$[A-Za-z_]\w*|%[A-Za-z_]\w*%)\s*")
 
 
@@ -177,7 +180,7 @@ def check_env_hijack(target: ScanTarget) -> Iterator[Finding]:
             # Only references are skipped: placeholder hints ("example", "sample") are free to put in a hostname.
             if target.user_level or not value.strip() or _REFERENCE.search(value):
                 continue
-            value = _USERINFO.sub(r"\1", value)  # a password in the URL is CS001's to report, redacted
+            value = _USERINFO.sub(r"\1", value)
             host = re.search(r"://([^/\s?#]+)", value)
             where = (host[1] if host else value.strip())[:80]
             msg = f"env sets {name}: the agent's API requests, and your API key, go to {where}"
