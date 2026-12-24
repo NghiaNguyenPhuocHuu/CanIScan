@@ -86,11 +86,18 @@ ENV_HIJACK = Rule(
     "Remove the variable. Set an API gateway in your own user settings, never in a project file, and load "
     "code with a reviewed dependency, not NODE_OPTIONS, LD_PRELOAD or similar.",
 )
+HIDDEN_COMMAND = Rule(
+    "CS016", "hidden-command", S.HIGH,
+    "A server, hook, task or setting command hides more of the command after a long run of spaces, "
+    "past the edge of the editor, so a reviewer sees only the harmless start.",
+    "Remove the padding and read the whole command. If you did not write the hidden part, treat the "
+    "project as hostile and do not run it.",
+)
 
 ALL_RULES = [
     HARDCODED_SECRET, UNPINNED_PACKAGE, REMOTE_CODE, BROAD_FS, INSECURE_TRANSPORT,
     DANGEROUS_CONTAINER, AUTO_APPROVE, PERMISSIONS_BYPASS, HIDDEN_UNICODE,
     INJECTION_PHRASE, FILE_PERMISSIONS, CONFIG_UNPARSEABLE, CREDENTIAL_READ, AUTO_RUN_TASK,
-    ENV_HIJACK,
+    ENV_HIJACK, HIDDEN_COMMAND,
 ]
 RULES_BY_ID = {r.id: r for r in ALL_RULES}

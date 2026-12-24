@@ -12,6 +12,7 @@ CHECKS: List[Check] = [
     secrets.check,
     supply_chain.check_unpinned,
     supply_chain.check_remote_code,
+    supply_chain.check_hidden_command,
     access.check_filesystem,
     access.check_transport,
     access.check_env_hijack,
