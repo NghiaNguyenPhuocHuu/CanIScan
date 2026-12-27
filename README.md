@@ -91,6 +91,7 @@ python examples/make_demo.py /tmp/demo && caniscan /tmp/demo
 | Codex CLI | `.codex/config.toml`, `AGENTS.md`, `AGENTS.override.md` |
 | Kiro | `.kiro/steering/*.md` |
 | Zed | `.zed/settings.json`, `~/.config/zed/settings.json` |
+| Dev containers | `.devcontainer/devcontainer.json`, `.devcontainer/<name>/devcontainer.json`, `.devcontainer.json`: the lifecycle commands (`initializeCommand`, which runs on your machine, and `onCreate`/`updateContent`/`postCreate`/`postStart`/`postAttachCommand`) are checked like hooks |
 
 Hook scripts get the remote-code, credential-read, secret, hidden-Unicode and permission checks, but not CS010: they are run, not read by the model. JSON with comments and trailing commas (VS Code style) is supported. Files are decoded by their byte order mark (UTF-8, UTF-16, UTF-32), and UTF-16 without a BOM is detected; a UTF-16 instruction file is also scanned as UTF-8, in case the BOM is a decoy. `node_modules`, `.git` and virtualenvs are skipped.
 

@@ -19,6 +19,7 @@ CONFIG_NAMES = {
     "cline_mcp_settings.json",
     "mcp_settings.json",  # Roo Code
     "gemini-extension.json",
+    ".devcontainer.json",  # dev container: its commands run when the container is built or opened
 }
 # (parent dir, file name) pairs that are agent settings files
 SETTINGS_FILES = {
@@ -83,6 +84,8 @@ def classify(path: Path) -> Optional[str]:
     if path.suffix.lower() in BINARY_SUFFIXES:
         return None
     if name in CONFIG_NAMES or (path.parent.name, name) in SETTINGS_FILES:
+        return FileKind.CONFIG
+    if name == "devcontainer.json" and ".devcontainer" in path.parts[-3:-1]:  # .devcontainer/[<name>/]
         return FileKind.CONFIG
     if low in INSTRUCTION_NAMES or low.startswith((".roorules-", ".clinerules-")):
         return FileKind.INSTRUCTIONS

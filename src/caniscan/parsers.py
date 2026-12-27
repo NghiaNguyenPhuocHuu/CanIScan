@@ -253,6 +253,9 @@ def _toml_prompt_views(target: ScanTarget) -> None:
 
 # Settings whose value is a command the client runs by itself (Claude Code).
 COMMAND_SETTINGS = ("apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper")
+# Dev container lifecycle commands. initializeCommand runs on the host, the others in the container.
+LIFECYCLE_COMMANDS = ("initializeCommand", "onCreateCommand", "updateContentCommand", "postCreateCommand",
+                      "postStartCommand", "postAttachCommand")
 
 
 def _commands(node: Any) -> Iterable[str]:
@@ -284,6 +287,13 @@ def extract_hooks(data: Any) -> List[Tuple[str, str, Tuple[str, ...]]]:
         value = data.get(key)
         if isinstance(value, str) and value.strip():
             out.append((f"Setting '{key}'", value, (key,)))
+    for key in LIFECYCLE_COMMANDS:
+        value = data.get(key)  # a string, a list (one command, no shell) or {name: string or list}
+        for name, cmd in (value.items() if isinstance(value, dict) else [(None, value)]):
+            command = " ".join(_words(cmd))
+            if command.strip():
+                where = f"Dev container '{key}'" + (f" ('{name}')" if name else "")
+                out.append((where, command, (key,)))
     return out
 
 
