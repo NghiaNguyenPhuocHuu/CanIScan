@@ -133,6 +133,7 @@ class ScanTarget:
     # read as UTF-8, because the scanner can't know which decoding the agent will use.
     alt_views: List[Tuple[str, int]] = field(default_factory=list)
     hooks: List[HookCommand] = field(default_factory=list)
+    user_level: bool = False  # not inside any scanned path: the user's own files, e.g. ~/.claude/settings.json
 
     def line_of(self, needle: Optional[str], start_line: Optional[int] = None) -> Optional[int]:
         """1-based line of the first occurrence of `needle` (optionally at/after start_line)."""
