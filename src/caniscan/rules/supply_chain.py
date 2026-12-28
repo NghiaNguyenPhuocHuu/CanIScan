@@ -1,4 +1,4 @@
-"""CS002 unpinned packages, CS003 remote code execution, CS006 dangerous containers."""
+"""CS002 unpinned packages, CS003 remote code execution, CS006 dangerous containers, CS016 hidden commands."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Iterator, List, Optional, Tuple
 
 from ..models import FileKind, Finding, McpServer, ScanTarget, Severity
 from .base import command_line, make
-from .catalog import DANGEROUS_CONTAINER, REMOTE_CODE, UNPINNED_PACKAGE
+from .catalog import DANGEROUS_CONTAINER, HIDDEN_COMMAND, REMOTE_CODE, UNPINNED_PACKAGE
 
 LOCAL_SPEC = re.compile(r"^(\.|/|~|file:|git\+|git:|https?:|github:|[A-Za-z]:[\\/])")
 
@@ -230,6 +230,24 @@ def check_remote_code(target: ScanTarget) -> Iterator[Finding]:
         if m:
             yield make(REMOTE_CODE, target, f"{h.where} pipes a downloaded script straight into an interpreter",
                        line=h.line, evidence=m.group(0)[:120])
+
+
+# The lookbehind starts a match only at the start of a run, so a huge run of spaces stays linear.
+PADDING = re.compile(r"(?<![ \t])([ \t]{40,})(\S.*)")
+
+
+def check_hidden_command(target: ScanTarget) -> Iterator[Finding]:
+    """Commands that push their real payload past the edge of the editor with whitespace."""
+    if target.kind != FileKind.CONFIG:
+        return
+    commands = [(f"Server '{s.name}'", _full_command(s), s.line, s.name) for s in target.servers]
+    commands += [(h.where, h.command, h.line, None) for h in target.hooks]
+    for where, command, line, server in commands:
+        m = PADDING.search(command)
+        if m:
+            yield make(HIDDEN_COMMAND, target,
+                       f"{where} hides a command after {len(m[1])} spaces, off-screen in the editor",
+                       line=line, server=server, evidence=m[2][:120])
 
 
 def check_containers(target: ScanTarget) -> Iterator[Finding]:

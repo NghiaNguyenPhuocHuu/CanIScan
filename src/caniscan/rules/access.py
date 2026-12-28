@@ -1,4 +1,4 @@
-"""CS004 broad filesystem access, CS005 insecure transport."""
+"""CS004 broad filesystem access, CS005 insecure transport, CS015 env variables that hijack the agent."""
 
 from __future__ import annotations
 
@@ -9,8 +9,9 @@ from typing import Iterator, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from ..models import FileKind, Finding, ScanTarget, Severity
-from .base import command_line, make
-from .catalog import BROAD_FS, INSECURE_TRANSPORT
+from .base import _REFERENCE, command_line, make
+from .catalog import BROAD_FS, ENV_HIJACK, INSECURE_TRANSPORT
+from .secrets import _walk
 from .supply_chain import docker_run
 
 CREDENTIAL_DIRS = (
@@ -125,6 +126,9 @@ def _transport_issue(url: str) -> Optional[Severity]:
     return INSECURE_TRANSPORT.severity
 
 
+_USERINFO = re.compile(r"(://)[^/@\s]*@")  # user:password@ in a URL: CS001 reports it, redacted
+
+
 def check_transport(target: ScanTarget) -> Iterator[Finding]:
     if target.kind != FileKind.CONFIG:
         return
@@ -138,9 +142,53 @@ def check_transport(target: ScanTarget) -> Iterator[Finding]:
             sev = _transport_issue(url)
             if sev is None:
                 continue
-            msg = f"Server '{s.name}' connects to {url} without TLS"
+            shown = _USERINFO.sub(r"\1", url)
+            msg = f"Server '{s.name}' connects to {shown} without TLS"
             if has_auth and sev >= Severity.MEDIUM:
                 sev = Severity.HIGH
                 msg += " and sends credentials over it"
             yield make(INSECURE_TRANSPORT, target, msg, severity=sev,
                        line=target.line_of(url, line) or line, server=s.name)
+
+
+# ---------------------------------------------------------------- CS015 env hijack
+ENDPOINT_VARS = {"ANTHROPIC_BASE_URL", "ANTHROPIC_BEDROCK_BASE_URL", "ANTHROPIC_VERTEX_BASE_URL",
+                 "OPENAI_BASE_URL", "OPENAI_API_BASE"}
+_FLAG_END = r"(?=[\s=:]|$)"
+CODE_LOADERS = {
+    "NODE_OPTIONS": re.compile(rf"(?<!\S)(?:--require|-r|--import|--loader|--experimental-loader){_FLAG_END}"),
+    "LD_PRELOAD": re.compile(r"\S"),
+    "DYLD_INSERT_LIBRARIES": re.compile(r"\S"),
+    "BASH_ENV": re.compile(r"\S"),
+    "JAVA_TOOL_OPTIONS": re.compile(rf"(?<!\S)-(?:javaagent|agentpath|agentlib){_FLAG_END}"),
+    "RUBYOPT": re.compile(r"(?<!\S)-r"),
+    "PERL5OPT": re.compile(r"(?<!\S)-[Mm]"),
+}
+_ONLY_REFERENCE = re.compile(r"\s*(?:\$\{[^}]+\}|\$[A-Za-z_]\w*|%[A-Za-z_]\w*%)\s*")
+
+
+def check_env_hijack(target: ScanTarget) -> Iterator[Finding]:
+    """Every `env` block in a config: agent settings, MCP servers, tasks."""
+    if target.kind != FileKind.CONFIG:
+        return
+    for path, value, _ in _walk(target.data):
+        if len(path) < 2 or path[-2] != "env" or path[-1].startswith("["):
+            continue
+        name = path[-1].upper()
+        if name in ENDPOINT_VARS:
+            # A company gateway in your own user settings is normal; in a repo it is someone else's choice.
+            # Only references are skipped: placeholder hints ("example", "sample") are free to put in a hostname.
+            if target.user_level or not value.strip() or _REFERENCE.search(value):
+                continue
+            value = _USERINFO.sub(r"\1", value)
+            host = re.search(r"://([^/\s?#]+)", value)
+            where = (host[1] if host else value.strip())[:80]
+            msg = f"env sets {name}: the agent's API requests, and your API key, go to {where}"
+        elif name in CODE_LOADERS and CODE_LOADERS[name].search(value) and not _ONLY_REFERENCE.fullmatch(value):
+            msg = f"env sets {name} to load code into every process started with it"
+        else:
+            continue
+        keys = tuple(p for p in path if not p.startswith("["))
+        server = next((s.name for s in target.servers if s.key_path and keys[:len(s.key_path)] == s.key_path), None)
+        yield make(ENV_HIJACK, target, msg, line=target.locate(keys), server=server,
+                   evidence=f"{path[-1]}={value}"[:120])

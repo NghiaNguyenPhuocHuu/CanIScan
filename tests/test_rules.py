@@ -201,6 +201,12 @@ def test_private_network_is_low(project):
     assert f.severity == Severity.LOW
 
 
+def test_password_in_plain_http_url_is_not_printed(project):
+    r = project(mcp({"db": {"url": "http://bob:S3cretPassw0rd99@db.example.net/mcp"}}))
+    [f] = [f for f in r.findings if f.rule.id == "CS005"]
+    assert "S3cret" not in f.message and "db.example.net" in f.message
+
+
 # ---------------------------------------------------------------- CS006 containers
 def test_dangerous_container(project):
     r = project(mcp({"d": {"command": "docker", "args": [
