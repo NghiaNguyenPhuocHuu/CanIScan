@@ -49,7 +49,9 @@ def _git(folder: Path, *args: str, **extra_env: str) -> None:
     env.update(LC_ALL="C", GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="", GCM_INTERACTIVE="never",
                GIT_LFS_SKIP_SMUDGE="1", **extra_env)
     # The user's global git hooks and submodule settings must not act on an untrusted repository.
-    cmd = ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "submodule.recurse=false", "-C", str(folder), *args]
+    # No background maintenance (older git: gc): it would still be writing while the folder is deleted.
+    cmd = ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "submodule.recurse=false",
+           "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-C", str(folder), *args]
     subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT, env=env)
 
 

@@ -31,7 +31,7 @@ def github(tmp_path, monkeypatch):
 
     def git(*args):
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
-                        "-C", str(repo), *args], check=True, capture_output=True)
+                        "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-C", str(repo), *args], check=True, capture_output=True)
 
     def commit(files):
         for rel, text in files.items():
@@ -124,6 +124,15 @@ def test_does_not_touch_the_repo_of_a_running_git_hook(github, tmp_path, monkeyp
     assert main([URL]) == 0
     assert (mine / "a.txt").read_text() == "my work"
     assert not (mine / ".git" / "FETCH_HEAD").exists()
+
+
+def test_no_git_process_outlives_the_download(github, tmp_path, monkeypatch):
+    # Background maintenance would still write to the temporary folder while it is being deleted.
+    github({"a.txt": "x"})
+    monkeypatch.setenv("GIT_TRACE", str(tmp_path / "trace.log"))
+    assert main([URL]) == 0
+    trace = (tmp_path / "trace.log").read_text(encoding="utf-8", errors="replace")
+    assert "fetch" in trace and "maintenance run" not in trace and "gc --auto" not in trace
 
 
 def test_scan_url_of_a_sha256_repo(github):
