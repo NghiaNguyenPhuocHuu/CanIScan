@@ -99,16 +99,18 @@ def scan(
     include_global: bool = False,
     ignore: Iterable[str] = (),
     min_severity: Severity = Severity.LOW,
+    clone: Optional[Path] = None,
 ) -> ScanResult:
+    """`clone` is a temporary download: paths are shown relative to it, and its file modes mean nothing."""
     ignored = {i.upper() for i in ignore}
     result = ScanResult()
     roots = [r for r in paths if r.is_dir()]
     for path, kind in discover(paths, include_global, result.errors):
         if any(root in path.parents and leaves_folder(path, root) for root in roots):
-            target = ScanTarget(path, kind, display_path=display_path(path), parse_failure=ParseFailure.OUTSIDE,
+            target = ScanTarget(path, kind, display_path=display_path(path, clone), parse_failure=ParseFailure.OUTSIDE,
                                 parse_error="symlink to a file outside the scanned folder, not read")
         else:
-            target = load_target(path, kind, display_path(path))
+            target = load_target(path, kind, display_path(path, clone))
         target.user_level = not any(path == p or p in path.parents for p in paths)
         result.targets.append(target)
         if target.parse_error:
@@ -116,10 +118,12 @@ def scan(
 
         found = _check_target(target, result.errors)
         has_secret = any(f.rule is HARDCODED_SECRET for f in found)
-        if target.parse_failure != ParseFailure.OUTSIDE:
+        if target.parse_failure != ParseFailure.OUTSIDE and clone not in path.parents:
             found.extend(_check_file_permissions(target, has_secret))
         result.findings.extend(found)
 
+    if clone:
+        result.errors = [e.replace(f"{clone}{os.sep}", "") for e in result.errors]
     kept = [f for f in result.findings if f.rule.id not in ignored]
     result.findings = [f for f in kept if f.severity >= min_severity]
     result.hidden = [f for f in kept if f.severity < min_severity]
