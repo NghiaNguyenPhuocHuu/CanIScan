@@ -28,7 +28,8 @@ dev = ["pytest>=7"]
 caniscan = "caniscan.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/NghiaNguyenPhuocHuu/CanIScan"
+Homepage = "https://nghianguyenphuochuu.github.io/CanIScan/"
+Repository = "https://github.com/NghiaNguyenPhuocHuu/CanIScan"
 Issues = "https://github.com/NghiaNguyenPhuocHuu/CanIScan/issues"
 
 [tool.setuptools.packages.find]

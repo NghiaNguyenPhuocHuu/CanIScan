@@ -60,6 +60,20 @@ A corpus line is `owner/repo@<full sha>`, then optional extra paths to scan (sam
 
 **Safety:** some entries are malware samples. Never open the cache folder in an editor (VS Code would offer to run their tasks) or point an agent at it, and never run anything in it. Only files that look like agent configs or Markdown are downloaded, and symlinks are checked out as plain files.
 
+## The website
+
+`site/` is the website: a static page that downloads a repository's agent files and scans them in the browser with this package, through [Pyodide](https://pyodide.org). Every push to `main` publishes it.
+
+```bash
+python site/build.py                  # builds _site/ (downloads Pyodide once and checks its sha256)
+node site/smoke.mjs                   # runs the built scanner on the demo project
+python -m http.server -d _site        # try it on http://localhost:8000
+```
+
+- Text from scanned files is hostile. In `app.js` it may only reach the page as text, never as HTML.
+- A scan that isn't complete must end in an error, never in "no issues found".
+- The package has to run without dependencies, threads or subprocesses there. `remote.py` is only used to check the URL.
+
 ## Releasing
 
 Release tags (`v*`) are **immutable**. The `protect-release-tags` ruleset blocks moving and deleting them, with no bypass, so users can trust that a tag always means the same code. A wrong tag is never fixed in place: release the next version instead. There is no floating major tag (`v0`); users pin a commit SHA.

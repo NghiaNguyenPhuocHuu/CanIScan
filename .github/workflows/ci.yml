@@ -47,13 +47,24 @@ jobs:
       - run: caniscan /tmp/demo --fail-on never
       - run: caniscan . --no-global   # the repo itself must stay clean
 
+  site:
+    # The website must build, and its Python must find the demo's problems.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the Action example needs the release tag's commit
+      - run: python3 site/build.py
+      - run: node site/smoke.mjs
+
   ci-ok:
     # The single required status check for the main-branch ruleset. Matrix job names change when
     # the matrix does, so the ruleset requires this one stable name instead.
     # `if: always()` matters: when a needed job fails, a plain dependent job is *skipped*, and
     # GitHub treats a skipped required check as passing. Check the results explicitly.
     if: always()
-    needs: [test, self-scan]
+    needs: [test, self-scan, site]
     runs-on: ubuntu-latest
     steps:
       - name: All CI jobs succeeded
