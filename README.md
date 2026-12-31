@@ -44,6 +44,7 @@ pipx install caniscan        # or: pip install caniscan
 ```bash
 caniscan                       # current project + your user-level AI client configs
 caniscan path/to/repo          # only that path
+caniscan https://github.com/OWNER/REPO   # a GitHub repo, before you clone or open it
 caniscan --global              # path(s) plus user-level configs
 caniscan -f json               # machine-readable
 caniscan -f sarif -o out.sarif # GitHub code scanning
@@ -58,6 +59,21 @@ Try it on a deliberately vulnerable project:
 ```bash
 python examples/make_demo.py /tmp/demo && caniscan /tmp/demo
 ```
+
+### Scan a GitHub repository
+
+Check a repository before you open it in an editor or point an agent at it:
+
+```bash
+caniscan https://github.com/OWNER/REPO
+caniscan https://github.com/OWNER/REPO/tree/BRANCH   # a branch, tag or full commit SHA
+```
+
+- Needs `git`. Only the latest commit is downloaded, to a temporary folder that is deleted after the scan. Nothing in the repository is run, and submodules are not downloaded.
+- Private repositories work if git can already log in to GitHub over HTTPS. CanIScan never asks for a password.
+- Pass one URL at a time, without other paths. Your user-level configs are only scanned if you add `--global`.
+- CS011 (file permissions) is skipped, because a fresh download's permissions say nothing about the repository.
+- If the download fails, the exit code is `2`, so a failed download never looks like a clean scan.
 
 ## 📋 Rules
 
@@ -147,7 +163,7 @@ For an annotated tag, use the line ending in `^{}` (the commit the tag points to
 |------|---------|
 | `0` | no findings at or above `--fail-on` |
 | `1` | findings found (including any hidden by `--min-severity`) |
-| `2` | usage error |
+| `2` | usage error, or the repository could not be downloaded |
 
 ## 🧭 Roadmap
 
@@ -165,7 +181,7 @@ New rules are very welcome, and each one is about 30 lines. See [CONTRIBUTING.md
 ## 🔒 Responsible use
 
 > [!NOTE]
-> CanIScan only reads local files and never sends data anywhere. It's a defensive tool: scan your own machines and repos, or ones you're authorized to assess.
+> CanIScan only reads local files and never sends your data anywhere. It uses the network only when you give it a GitHub URL, to download that repository. It's a defensive tool: scan your own machines and repos, or ones you're authorized to assess.
 
 ## 📄 License
 

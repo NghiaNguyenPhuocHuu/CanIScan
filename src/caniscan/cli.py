@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import argparse
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from typing import List, Optional
 
 from . import __version__
 from .models import Severity
+from .remote import RemoteError, checkout, is_url
 from .report import render, use_color
 from .rules import ALL_RULES, RULES_BY_ID
+from .rules.base import printable
 from .scanner import scan
 
 SEVERITIES = [s.label for s in Severity]
@@ -22,7 +25,8 @@ def build_parser() -> argparse.ArgumentParser:
         description="Find security problems in AI agent and MCP configurations.",
         epilog="With no paths, scans the current directory plus your user-level AI client configs.",
     )
-    p.add_argument("paths", nargs="*", type=Path, help="files or directories to scan (default: .)")
+    p.add_argument("paths", nargs="*", metavar="path",
+                   help="files or directories to scan (default: .), or one https://github.com/OWNER/REPO URL")
     g = p.add_mutually_exclusive_group()
     g.add_argument("--global", dest="include_global", action="store_true", default=None,
                    help="also scan user-level configs (Claude Desktop, Cursor, VS Code, Windsurf, ...)")
@@ -55,15 +59,24 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"caniscan: unknown rule id(s): {', '.join(unknown)}", file=sys.stderr)
         return 2
 
-    paths = args.paths or [Path(".")]
+    url = next((p for p in args.paths if is_url(p)), None)
+    if url and len(args.paths) > 1:
+        print("caniscan: a URL must be the only path", file=sys.stderr)
+        return 2
+    paths = [] if url else [Path(p) for p in args.paths or ["."]]
     missing = [str(p) for p in paths if not p.exists()]
     if missing:
         print(f"caniscan: path not found: {', '.join(missing)}", file=sys.stderr)
         return 2
     include_global = args.include_global if args.include_global is not None else not args.paths
 
-    result = scan(paths, include_global=include_global, ignore=args.ignore,
-                  min_severity=Severity.parse(args.min_severity))
+    try:
+        with checkout(url) if url else nullcontext() as clone:
+            result = scan([clone] if clone else paths, include_global=include_global, ignore=args.ignore,
+                          min_severity=Severity.parse(args.min_severity), clone=clone)
+    except RemoteError as exc:
+        print(f"caniscan: {printable(str(exc))}", file=sys.stderr)
+        return 2
 
     if args.output:
         args.output.write_text(render(result, args.format), encoding="utf-8")
