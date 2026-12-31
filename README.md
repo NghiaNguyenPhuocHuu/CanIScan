@@ -70,7 +70,7 @@ caniscan https://github.com/OWNER/REPO/tree/BRANCH   # a branch, tag or full com
 ```
 
 - Needs `git`. Only the latest commit is downloaded, to a temporary folder that is deleted after the scan. Nothing in the repository is run, and submodules are not downloaded.
-- Public repositories only. For a private one, CanIScan prints a privacy notice and stops: it doesn't use your saved git login or ask for a password. If you have access, clone it and scan the folder.
+- Your own private repositories work if git is already logged in to GitHub over HTTPS (for example with `gh auth login`). Without access, CanIScan prints a privacy notice and stops. It never asks for a password.
 - Pass one URL at a time, without other paths. Your user-level configs are only scanned if you add `--global`.
 - CS011 (file permissions) is skipped, because a fresh download's permissions say nothing about the repository.
 - If the download fails, the exit code is `2`, so a failed download never looks like a clean scan.

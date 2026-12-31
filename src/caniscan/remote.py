@@ -41,14 +41,26 @@ def parse_url(url: str) -> Tuple[str, str]:
     return f"{m.group(1)}/{m.group(2)}", ref
 
 
-def _git(folder: Path, *args: str) -> None:
+def _git(folder: Path, *args: str, **extra_env: str) -> None:
     env = {k: v for k, v in os.environ.items() if k not in _REPO_ENV}
-    # Public repositories only: never ask for a login. An empty GIT_ASKPASS turns off GUI prompts.
+    # A saved login is used, so your own private repositories work, but never ask for one.
+    # An empty GIT_ASKPASS turns off GUI prompts.
     # LC_ALL: checkout() reads git's English error messages.
-    env.update(LC_ALL="C", GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="", GCM_INTERACTIVE="never", GIT_LFS_SKIP_SMUDGE="1")
-    # The user's saved login, global git hooks and submodule settings must not be used on an untrusted repository.
-    cmd = ["git", "-c", "credential.helper=", "-c", f"core.hooksPath={os.devnull}", "-c", "submodule.recurse=false", "-C", str(folder), *args]
+    env.update(LC_ALL="C", GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="", GCM_INTERACTIVE="never",
+               GIT_LFS_SKIP_SMUDGE="1", **extra_env)
+    # The user's global git hooks and submodule settings must not act on an untrusted repository.
+    cmd = ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "submodule.recurse=false", "-C", str(folder), *args]
     subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT, env=env)
+
+
+def _download(folder: Path, repo: str, ref: str, object_format: str) -> Path:
+    folder.mkdir()
+    _git(folder, "init", "-q", "--template=", GIT_DEFAULT_HASH=object_format)
+    # shortcut: downloads every file of the commit; fetch only agent files if huge repos get too slow.
+    _git(folder, "fetch", "-q", "--depth", "1", "--no-tags", "--no-recurse-submodules", "--",
+         f"https://github.com/{repo}.git", ref)
+    _git(folder, "checkout", "-q", "--detach", "FETCH_HEAD")
+    return folder
 
 
 @contextmanager
@@ -56,13 +68,14 @@ def checkout(url: str) -> Iterator[Path]:
     """The files of the latest commit, in a folder that is deleted afterwards."""
     repo, ref = parse_url(url)
     with tempfile.TemporaryDirectory(prefix="caniscan-") as tmp:
-        folder = Path(tmp).resolve()
+        root = Path(tmp).resolve()
         try:
-            _git(folder, "init", "-q", "--template=")
-            # shortcut: downloads every file of the commit; fetch only agent files if huge repos get too slow.
-            _git(folder, "fetch", "-q", "--depth", "1", "--no-tags", "--no-recurse-submodules", "--",
-                 f"https://github.com/{repo}.git", ref)
-            _git(folder, "checkout", "-q", "--detach", "FETCH_HEAD")
+            try:
+                folder = _download(root / "sha1", repo, ref, "sha1")
+            except subprocess.CalledProcessError as exc:
+                if b"server sha256" not in (exc.stderr or b""):  # git's "mismatched algorithms" error
+                    raise
+                folder = _download(root / "sha256", repo, ref, "sha256")
         except FileNotFoundError:
             raise RemoteError("scanning a URL needs git, which was not found") from None
         except subprocess.TimeoutExpired:
@@ -70,10 +83,10 @@ def checkout(url: str) -> Iterator[Path]:
         except (subprocess.CalledProcessError, OSError) as exc:
             detail = (getattr(exc, "stderr", None) or b"").decode("utf-8", "replace").strip().splitlines()
             reason = detail[-1] if detail else str(exc)
-            # GitHub asks for a login in both cases, so that nobody can find out which private repositories exist.
+            # GitHub answers the same in both cases, so that nobody can find out which private repositories exist.
             if "could not read Username" in reason or reason.endswith("not found"):
-                raise RemoteError(f"could not scan {repo} for privacy reasons: it is private (or doesn't exist), and "
-                                  "only public repositories can be scanned by URL. If you have access, clone it and "
-                                  "run caniscan on the folder.") from None
+                raise RemoteError(f"could not scan {repo} for privacy reasons: it is private and your git login has "
+                                  "no access to it (or it doesn't exist). If it is yours, log in to GitHub with git "
+                                  "first, for example with: gh auth login") from None
             raise RemoteError(f"could not download {repo}: {reason}") from None
         yield folder
