@@ -132,6 +132,17 @@ def test_failed_download_is_an_error_not_a_clean_scan(github, capsys):
     assert list(github.tmp.iterdir()) == []
 
 
+def test_private_repo_gets_a_privacy_notice(monkeypatch, capsys):
+    def login_required(cmd, **kwargs):
+        assert "credential.helper=" in cmd  # the saved login is not used
+        raise subprocess.CalledProcessError(
+            128, cmd, stderr=b"fatal: could not read Username for 'https://github.com': terminal prompts disabled\n")
+    monkeypatch.setattr(remote.subprocess, "run", login_required)
+    assert main([URL, "--fail-on", "never"]) == 2
+    err = capsys.readouterr().err
+    assert "could not scan acme/demo for privacy reasons" in err and "Username" not in err
+
+
 @pytest.mark.parametrize("exc, message", [
     (FileNotFoundError("git"), "needs git"),
     (subprocess.TimeoutExpired("git", 1), "timed out"),

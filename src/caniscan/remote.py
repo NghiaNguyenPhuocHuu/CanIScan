@@ -43,10 +43,11 @@ def parse_url(url: str) -> Tuple[str, str]:
 
 def _git(folder: Path, *args: str) -> None:
     env = {k: v for k, v in os.environ.items() if k not in _REPO_ENV}
-    # Use a saved login if there is one, but never ask for one. An empty GIT_ASKPASS turns off GUI prompts.
-    env.update(GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="", GCM_INTERACTIVE="never", GIT_LFS_SKIP_SMUDGE="1")
-    # The user's global git hooks and submodule settings must not act on an untrusted repository.
-    cmd = ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "submodule.recurse=false", "-C", str(folder), *args]
+    # Public repositories only: never ask for a login. An empty GIT_ASKPASS turns off GUI prompts.
+    # LC_ALL: checkout() reads git's English error messages.
+    env.update(LC_ALL="C", GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="", GCM_INTERACTIVE="never", GIT_LFS_SKIP_SMUDGE="1")
+    # The user's saved login, global git hooks and submodule settings must not be used on an untrusted repository.
+    cmd = ["git", "-c", "credential.helper=", "-c", f"core.hooksPath={os.devnull}", "-c", "submodule.recurse=false", "-C", str(folder), *args]
     subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT, env=env)
 
 
@@ -68,6 +69,11 @@ def checkout(url: str) -> Iterator[Path]:
             raise RemoteError(f"downloading {repo} timed out") from None
         except (subprocess.CalledProcessError, OSError) as exc:
             detail = (getattr(exc, "stderr", None) or b"").decode("utf-8", "replace").strip().splitlines()
-            raise RemoteError(f"could not download {repo} (private, misspelled or offline?): "
-                              f"{detail[-1] if detail else exc}") from None
+            reason = detail[-1] if detail else str(exc)
+            # GitHub asks for a login in both cases, so that nobody can find out which private repositories exist.
+            if "could not read Username" in reason or reason.endswith("not found"):
+                raise RemoteError(f"could not scan {repo} for privacy reasons: it is private (or doesn't exist), and "
+                                  "only public repositories can be scanned by URL. If you have access, clone it and "
+                                  "run caniscan on the folder.") from None
+            raise RemoteError(f"could not download {repo}: {reason}") from None
         yield folder
