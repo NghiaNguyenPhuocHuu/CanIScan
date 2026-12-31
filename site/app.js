@@ -15,11 +15,27 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-const say = (text) => { $("status").textContent = text; };
+// With a total, the bar fills up as tick() is called. Without one, it only shows that work goes on.
+function say(text, total) {
+  $("status").textContent = text;
+  $("count").textContent = "";
+  $("meter").hidden = !text;
+  $("meter").removeAttribute("value");
+  if (total) Object.assign($("meter"), { max: total, value: 0 });
+}
+
+function tick() {
+  const meter = $("meter");
+  meter.value += 1;
+  $("count").textContent = `${meter.value} of ${meter.max}`;
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
 
 // ---------------------------------------------------------------- scanner
 
+let reveal; // timer for the example on the front page
 let loading;
 function scanner() {
   loading ??= loadScanner().catch((e) => {
@@ -90,15 +106,18 @@ async function scanRepo({ py, web }, repo, ref) {
   try {
     // Several rounds: an @import or a symlink can point to another file.
     for (let queue; (queue = JSON.parse(files.needed())).length;) {
-      say(`Downloading ${queue.length} agent ${queue.length === 1 ? "file" : "files"} from ${repo}`);
+      say(`Downloading ${plural(queue.length, "agent file")} from ${repo}`, queue.length);
       await Promise.all(Array.from({ length: PARALLEL }, async () => {
         for (let path; (path = queue.shift()) !== undefined;) {
           const { r, body } = await download(`${RAW}/${repo}/${sha}/${encodePath(path)}`);
           if (!r.ok) throw new ScanError(`GitHub did not send ${path} (HTTP ${r.status}), so the scan would be incomplete.`);
           files.add(path, py.toPy(body));
+          tick();
         }
       }));
     }
+    say("Checking the files");
+    await new Promise((done) => setTimeout(done, 30)); // the scan blocks the page, so let it paint first
     return { report: JSON.parse(files.report()), sha };
   } finally {
     files.close();
@@ -110,62 +129,123 @@ async function scanRepo({ py, web }, repo, ref) {
 
 const SEVERITIES = ["critical", "high", "medium", "low"];
 
+function groupBy(list, key) {
+  const groups = new Map();
+  for (const item of list) groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);
+  return [...groups.values()];
+}
+
 function finding(f, link) {
-  const box = el("article", { className: `finding ${f.severity}` });
-  box.append(el("p", { className: "what" }, f.message));
-  const meta = el("p", { className: "meta" }, el("span", { className: "sev" }, f.severity), ", ",
-    el("a", { href: `${HOME}#${f.rule_id.toLowerCase()}` }, `${f.rule_id} ${f.rule}`));
-  if (f.line) meta.append(", ", link ? el("a", { href: link(f) }, `line\u00a0${f.line}`) : `line\u00a0${f.line}`);
-  box.append(meta);
-  if (f.evidence) box.append(el("pre", {}, f.evidence));
-  box.append(el("p", { className: "fix" }, f.remediation));
-  return box;
+  const line = f.line && `line\u00a0${f.line}`;
+  const what = el("div", {}, el("p", { className: "what" }, f.message));
+  if (f.evidence) what.append(el("pre", {}, f.evidence));
+  return el("li", { className: `finding ${f.severity}` }, el("span", { className: "sev" }, f.severity), what,
+    line ? el("span", { className: "line" }, link ? el("a", { href: link(f) }, line) : line) : "");
+}
+
+// One panel per file. Findings with the same fix share it, so it is only written once.
+function filePanel(findings, link) {
+  const groups = groupBy(findings, (f) => f.rule_id + f.remediation).map((group) => {
+    const [{ rule_id, rule, remediation }] = group;
+    return el("div", { className: "group" }, el("ul", {}, ...group.map((f) => finding(f, link))),
+      el("p", { className: "fix" }, el("b", {}, "Fix: "), remediation, " ",
+        el("a", { href: `${HOME}#${rule_id.toLowerCase()}` }, `${rule_id} ${rule}`)));
+  });
+  return el("details", { className: "tray", open: true },
+    el("summary", {}, el("h3", {}, findings[0].path), " ", el("span", {}, plural(findings.length, "issue"))), ...groups);
+}
+
+function severityFilter(findings, summary, draw) {
+  const button = (text, severity) => {
+    const node = el("button", { type: "button", className: `filter ${severity ?? ""}` }, text);
+    node.setAttribute("aria-pressed", !severity);
+    node.addEventListener("click", () => {
+      for (const other of bar.children) other.setAttribute("aria-pressed", other === node);
+      draw(findings.filter((f) => !severity || f.severity === severity));
+    });
+    return node;
+  };
+  const bar = el("div", { className: "filters", role: "group", ariaLabel: "Show by severity" }, button(`All ${findings.length}`),
+    ...SEVERITIES.filter((s) => summary[s]).map((s) => button(`${summary[s]} ${s}`, s)));
+  return bar;
+}
+
+function verdict({ files }, { findings, errors }) {
+  if (findings.length) return `${plural(findings.length, "issue")} found`;
+  if (errors.length) return "No issues found, but not everything was checked";
+  return files ? "No issues found" : "No agent files found";
 }
 
 function show({ report, sha }, title, repo) {
-  const { summary, findings, errors } = report;
-  const files = `${summary.files} agent ${summary.files === 1 ? "file" : "files"}`;
-  const out = [el("h2", {}, title)];
-  if (sha) {
-    out.push(el("p", { className: "meta" }, `${files} at commit `,
-      el("a", { href: `https://github.com/${repo}/tree/${sha}` }, sha.slice(0, 7))));
-  }
-  if (findings.length) {
-    const counts = SEVERITIES.filter((s) => summary[s]).map((s) => el("b", { className: `sev ${s}` }, `${summary[s]} ${s}`));
-    out.push(el("p", { className: "counts" }, ...counts));
-  } else if (!summary.files) {
-    out.push(el("p", {}, "No agent files found, so there was nothing to check."));
+  const { summary, errors } = report;
+  // Worst first: the files, and the findings in each file.
+  const findings = report.findings.toSorted((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
+  const heading = verdict(summary, report);
+  const where = el("p", {}, el("b", {}, title), `, ${plural(summary.files, "agent file")}`);
+  const sign = el("div", { className: `sign ${findings.length ? "found" : ""}` }, el("h2", {}, heading), where);
+  if (sha) where.append(" at commit ", el("a", { href: `https://github.com/${repo}/tree/${sha}` }, sha.slice(0, 7)));
+  if (!findings.length) {
+    sign.append(el("p", {}, summary.files ? "This covers the agent files, not the rest of the code." : "There was nothing to check in this repository."));
+  } else if (repo) {
+    sign.append(el("p", {}, "Not your repository? Tell the owner privately before you post about it. ",
+      el("a", { href: `https://github.com/${repo}/security` }, "Open its security page")));
   } else {
-    out.push(el("p", {}, `No issues found in ${files}. This doesn't cover the rest of the code.`));
+    sign.append(el("p", {}, "This repository is made up, and so are its tokens. Paste a real one above to scan it."));
   }
+  const share = el("button", { type: "button", className: "quiet" }, "Copy link to this scan");
+  share.addEventListener("click", () => copy(share, location.href));
+  sign.append(share);
+  const out = [sign];
+
   if (errors.length) {
-    out.push(el("details", { open: !findings.length }, el("summary", {}, `Not checked, or checked in part (${errors.length})`),
+    out.push(el("details", { className: "skipped", open: !findings.length }, el("summary", {}, `Not checked, or checked in part (${errors.length})`),
       el("ul", {}, ...errors.map((e) => el("li", {}, e)))));
   }
-  const link = sha && ((f) => `https://github.com/${repo}/blob/${sha}/${encodePath(f.path)}?plain=1#L${f.line}`);
-  let path;
-  for (const f of findings) {
-    if (f.path !== path) out.push(el("h3", { className: "path" }, path = f.path));
-    out.push(finding(f, link));
+  if (findings.length) {
+    const link = sha && ((f) => `https://github.com/${repo}/blob/${sha}/${encodePath(f.path)}?plain=1#L${f.line}`);
+    const list = el("div");
+    const draw = (some) => list.replaceChildren(...groupBy(some, (f) => f.path).map((group) => filePanel(group, link)));
+    draw(findings);
+    out.push(severityFilter(findings, summary, draw), list);
   }
   $("results").replaceChildren(...out);
+  document.title = `${heading}: ${title} | CanIScan`;
 }
 
 function showProblem(message, url) {
-  const box = el("div", { className: "problem" }, el("p", {}, message));
-  if (url) box.append(el("pre", {}, `pipx install caniscan\ncaniscan ${url}`));
-  $("results").replaceChildren(el("h2", {}, "Not scanned"), box);
+  const box = el("div", { className: "problem" }, el("h2", {}, "Not scanned"), el("p", {}, message));
+  if (url) box.append(el("p", {}, "To scan on your computer:"), el("pre", {}, `pipx install caniscan\ncaniscan ${url}`));
+  $("results").replaceChildren(box);
+  document.title = "Not scanned | CanIScan";
 }
 
 function showSnippets(repo, url) {
   const page = new URL("./", document.baseURI).href;
-  // The demo has no address of its own: the badge and command then show where the repository goes.
-  $("share").textContent = repo ? location.href : page;
+  // After the demo, the badge and command show where the repository goes.
   $("badge").textContent = "[![Scan with CanIScan](https://img.shields.io/badge/scan_with-CanIScan-ffc72c)]"
     + `(${page}?repo=${repo ?? "OWNER/REPO"})`;
   $("cli").textContent = `pipx install caniscan\ncaniscan ${url ?? "https://github.com/OWNER/REPO"}`;
   $("use").hidden = false;
 }
+
+async function copy(button, text, source) {
+  const label = button.textContent;
+  button.disabled = true; // a second click would save "Copied" as the label
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "Copied";
+  } catch {
+    if (source) getSelection().selectAllChildren(source);
+    button.textContent = source ? "Selected, press Ctrl or Cmd + C" : "Copy it from the address bar";
+  }
+  setTimeout(() => { button.textContent = label; button.disabled = false; }, 2000);
+}
+
+// Every scan gets its own address, so Back returns to the page before it.
+function setAddress(query) {
+  if (location.search !== query) history.pushState(null, "", query);
+}
+addEventListener("popstate", () => location.reload());
 
 let busy = false;
 async function run(work) {
@@ -173,11 +253,13 @@ async function run(work) {
   busy = true;
   $("scan").disabled = $("demo").disabled = true;
   $("results").hidden = $("use").hidden = true;
+  clearTimeout(reveal);
+  document.body.classList.add("compact");
+  scrollTo(0, 0);
   let url;
   try {
     say("Loading the scanner (about 7 MB the first time)");
     await work(await scanner(), (u) => { url = u; });
-    $("xray").hidden = true;
   } catch (e) {
     showProblem(explain(e), url);
   } finally {
@@ -185,7 +267,7 @@ async function run(work) {
     $("scan").disabled = $("demo").disabled = false;
     say("");
     $("results").hidden = false;
-    $("results").focus();
+    $("results").focus({ preventScroll: true });
   }
 }
 
@@ -195,13 +277,23 @@ function scanUrl(text) {
     const url = `https://github.com/${repo}${ref === "HEAD" ? "" : `/tree/${encodePath(ref)}`}`;
     setUrl(url);
     const query = `?repo=${repo}${ref === "HEAD" ? "" : `&ref=${encodeURIComponent(ref)}`}`;
-    history.replaceState(null, "", query);
+    setAddress(query);
     show(await scanRepo(scan, repo, ref), repo, repo);
     showSnippets(repo, url);
   });
 }
 
+function scanDemo() {
+  return run(async ({ web }) => {
+    setAddress("?demo");
+    show({ report: JSON.parse(web.demo()) }, "Vulnerable example");
+    showSnippets();
+  });
+}
+
 function setView(agent) {
+  clearTimeout(reveal);
+  $("file").classList.toggle("agent", agent);
   document.querySelector(".hidden-text").hidden = !agent;
   $("view-agent").setAttribute("aria-pressed", agent);
   $("view-you").setAttribute("aria-pressed", !agent);
@@ -213,27 +305,16 @@ $("form").addEventListener("submit", (event) => {
   event.preventDefault();
   scanUrl($("url").value);
 });
-$("demo").addEventListener("click", () => run(async ({ web }) => {
-  history.replaceState(null, "", "./");
-  show({ report: JSON.parse(web.demo()) }, "Vulnerable example");
-  showSnippets();
-}));
+$("demo").addEventListener("click", scanDemo);
+// Someone who types a repository will scan it, so load the scanner in the meantime.
+$("url").addEventListener("input", () => scanner().catch(() => {}), { once: true });
 
-for (const pre of document.querySelectorAll(".snippet > pre")) {
+for (const pre of document.querySelectorAll(".snippet pre")) {
   const button = el("button", { type: "button", className: "link" }, "Copy");
-  const heading = pre.parentElement.querySelector("h3");
+  const heading = pre.closest(".snippet").querySelector("h3");
   button.setAttribute("aria-label", `Copy: ${heading.textContent}`);
-  button.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(pre.textContent.trim());
-      button.textContent = "Copied";
-    } catch {
-      getSelection().selectAllChildren(pre);
-      button.textContent = "Selected, press Ctrl or Cmd + C";
-    }
-    setTimeout(() => { button.textContent = "Copy"; }, 2000);
-  });
-  const row = el("div");
+  button.addEventListener("click", () => copy(button, pre.textContent.trim(), pre));
+  const row = el("div", { className: "head" });
   heading.replaceWith(row);
   row.append(heading, button);
 }
@@ -243,4 +324,8 @@ if (params.get("repo")) {
   const ref = params.get("ref");
   $("url").value = `https://github.com/${params.get("repo")}${ref ? `/tree/${encodePath(ref)}` : ""}`;
   scanUrl($("url").value);
+} else if (params.has("demo")) {
+  scanDemo();
+} else if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  reveal = setTimeout(() => setView(true), 1800); // show the hidden text once, unless the visitor acts first
 }
