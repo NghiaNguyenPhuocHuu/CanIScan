@@ -218,6 +218,13 @@ def global_candidates(home: Optional[Path] = None) -> List[Found]:
     ]
 
 
+def import_names(text: str) -> Iterator[List[str]]:
+    """For each @path mention in the text: the paths it can mean, most literal first."""
+    for mention in _IMPORT.findall(text):
+        mention = mention.replace("\\ ", " ")
+        yield list(dict.fromkeys((mention, mention.split("#")[0], mention.rstrip(".,;:!?)]}\"'`*_>"))))
+
+
 def _imports(path: Path, root: Path, visited: Set[Path], warnings: Optional[List[str]]) -> Iterator[Path]:
     """Files that `path` pulls in with @path, and the files those pull in, as long as they are inside `root`.
 
@@ -231,9 +238,8 @@ def _imports(path: Path, root: Path, visited: Set[Path], warnings: Optional[List
         if current in visited:
             continue
         visited.add(current)
-        for mention in _IMPORT.findall(load_target(current, FileKind.INSTRUCTIONS).text):
-            mention = mention.replace("\\ ", " ")
-            for name in dict.fromkeys((mention, mention.split("#")[0], mention.rstrip(".,;:!?)]}\"'`*_>"))):
+        for names in import_names(load_target(current, FileKind.INSTRUCTIONS).text):
+            for name in names:
                 try:
                     found = Path(os.path.abspath(current.parent / Path(name).expanduser()))
                     # Checked before touching the disk: a scanned repo must not make the scanner open

@@ -11,3 +11,5 @@ htmlcov/
 *.sarif
 caniscan-demo/
 .env
+_site/
+site/.cache/

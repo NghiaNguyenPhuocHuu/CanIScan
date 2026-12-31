@@ -14,6 +14,8 @@ leaked tokens, unpinned packages, over-broad file access, auto-approved tools, a
 [![Rules](https://img.shields.io/badge/rules-16-purple?style=flat-square)](#-rules)
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](https://github.com/NghiaNguyenPhuocHuu/CanIScan/blob/main/LICENSE)
 
+**[Try it in your browser](https://nghianguyenphuochuu.github.io/CanIScan/)**: paste a GitHub URL, nothing to install
+
 [Install](#-install) · [Usage](#-usage) · [Rules](#-rules) · [What gets scanned](#-what-gets-scanned) · [GitHub Action](#-github-action) · [Roadmap](#-roadmap)
 
 </div>
@@ -74,6 +76,16 @@ caniscan https://github.com/OWNER/REPO/tree/BRANCH   # a branch, tag or full com
 - Pass one URL at a time, without other paths. Your user-level configs are only scanned if you add `--global`.
 - CS011 (file permissions) is skipped, because a fresh download's permissions say nothing about the repository.
 - If the download fails, the exit code is `2`, so a failed download never looks like a clean scan.
+
+### In the browser
+
+[nghianguyenphuochuu.github.io/CanIScan](https://nghianguyenphuochuu.github.io/CanIScan/) runs the same scan on a public repository, inside your browser. There is no server: nothing is uploaded or stored.
+
+Let visitors of your README scan your repository with one click. The badge is a link to a live scan, not a certificate:
+
+```markdown
+[![Scan with CanIScan](https://img.shields.io/badge/scan_with-CanIScan-ffc72c)](https://nghianguyenphuochuu.github.io/CanIScan/?repo=OWNER/REPO)
+```
 
 ## 📋 Rules
 
