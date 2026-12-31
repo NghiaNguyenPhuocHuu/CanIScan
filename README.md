@@ -11,7 +11,7 @@ leaked tokens, unpinned packages, over-broad file access, auto-approved tools, a
 [![Release](https://img.shields.io/github/v/release/NghiaNguyenPhuocHuu/CanIScan?style=flat-square)](https://github.com/NghiaNguyenPhuocHuu/CanIScan/releases)
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue?style=flat-square)](https://github.com/NghiaNguyenPhuocHuu/CanIScan/blob/main/pyproject.toml)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen?style=flat-square)](https://github.com/NghiaNguyenPhuocHuu/CanIScan/blob/main/pyproject.toml)
-[![Rules](https://img.shields.io/badge/rules-13-purple?style=flat-square)](#-rules)
+[![Rules](https://img.shields.io/badge/rules-16-purple?style=flat-square)](#-rules)
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](https://github.com/NghiaNguyenPhuocHuu/CanIScan/blob/main/LICENSE)
 
 [Install](#-install) · [Usage](#-usage) · [Rules](#-rules) · [What gets scanned](#-what-gets-scanned) · [GitHub Action](#-github-action) · [Roadmap](#-roadmap)
