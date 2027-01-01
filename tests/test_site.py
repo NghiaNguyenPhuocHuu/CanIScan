@@ -127,10 +127,12 @@ def test_incomplete_scans_are_errors(monkeypatch):
         web.Repo(tree({"../AGENTS.md": "x"}))
 
 
-def test_action_snippet_pins_the_release_commit(monkeypatch):
-    monkeypatch.setattr(build.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": "a" * 40 + "\n"}))
+def test_action_snippet_pins_the_newest_release(monkeypatch):
+    # The README can already name the next version; the site must name one that exists.
+    git = "v0.1.9 " + "b" * 40 + " " + "a" * 40 + "\n"
+    monkeypatch.setattr(build.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": git}))
     snippet = build.action_snippet((ROOT / "README.md").read_text(encoding="utf-8"))
-    assert re.search(r"CanIScan@a{40} # v\d", snippet) and "<full-commit-sha>" not in snippet
+    assert "CanIScan@" + "a" * 40 + " # v0.1.9\n" in snippet and "<full-commit-sha>" not in snippet
 
 
 def test_page_has_a_strict_policy_and_no_html_injection():

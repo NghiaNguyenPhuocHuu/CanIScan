@@ -36,12 +36,16 @@ def pyodide_archive() -> Path:
 
 
 def action_snippet(readme: str) -> str:
-    """The README's GitHub Action example, with the commit SHA of the release it names filled in."""
+    """The README's GitHub Action example, pinned to the newest release tag."""
+    # Not the README's own version: a release pull request names a tag that doesn't exist yet.
+    ref = subprocess.run(["git", "for-each-ref", "--sort=-v:refname", "--count=1",
+                          "--format=%(refname:short) %(objectname) %(*objectname)", "refs/tags/v*"],
+                         cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
+    if not ref:
+        raise SystemExit("no release tag found: fetch the tags first (git fetch --tags)")
     block = next(b for b in re.findall(r"```yaml\n(.*?)```", readme, re.S) if "CanIScan@" in b)
-    tag = re.search(r"CanIScan@<full-commit-sha> # (v[\d.]+)", block).group(1)
-    sha = subprocess.run(["git", "rev-parse", "--verify", f"{tag}^{{commit}}"], cwd=ROOT, check=True,
-                         capture_output=True, text=True).stdout.strip()
-    return block.replace("<full-commit-sha>", sha)
+    # An annotated tag lists its own ID first and the commit last.
+    return re.sub(r"CanIScan@<full-commit-sha> # v[\d.]+", f"CanIScan@{ref[-1]} # {ref[0]}", block)
 
 
 def build(out: Path) -> None:
